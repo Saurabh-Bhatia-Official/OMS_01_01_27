@@ -1,0 +1,234 @@
+import 'package:flutter/material.dart';
+import 'package:oms_frontend/core/constants/app_colors.dart';
+import 'package:oms_frontend/core/constants/app_constants.dart';
+import 'package:oms_frontend/core/utils/validators.dart';
+import 'package:oms_frontend/providers/auth_provider.dart';
+import 'package:oms_frontend/widgets/custom_button.dart';
+import 'package:oms_frontend/widgets/custom_text_field.dart';
+import 'package:oms_frontend/widgets/oms_logo.dart';
+import 'package:provider/provider.dart';
+
+/// Screen 6A: Normal Login leading to Office/Project Selection.
+class NormalLoginScreen extends StatefulWidget {
+  final VoidCallback onLoginSuccess;
+  final VoidCallback onBack;
+
+  const NormalLoginScreen({
+    super.key,
+    required this.onLoginSuccess,
+    required this.onBack,
+  });
+
+  @override
+  State<NormalLoginScreen> createState() => _NormalLoginScreenState();
+}
+
+class _NormalLoginScreenState extends State<NormalLoginScreen> {
+  final _formKey = GlobalKey<FormState>();
+  final _usernameController = TextEditingController();
+  final _passwordController = TextEditingController();
+  bool _isLoading = false;
+  String? _errorText;
+
+  @override
+  void dispose() {
+    _usernameController.dispose();
+    _passwordController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _login() async {
+    setState(() => _errorText = null);
+    if (!_formKey.currentState!.validate()) return;
+
+    setState(() => _isLoading = true);
+    await Future<void>.delayed(const Duration(milliseconds: 350));
+    if (!mounted) return;
+
+    final ok = context.read<AuthProvider>().loginNormalUser(
+          username: _usernameController.text,
+          password: _passwordController.text,
+        );
+
+    setState(() => _isLoading = false);
+    if (!ok) {
+      setState(() {
+        _errorText =
+            'Invalid credentials. Try "${AppConstants.demoNormalUsername}" and "${AppConstants.demoNormalPassword}".';
+      });
+      return;
+    }
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Login successful! Please select your office.'),
+        backgroundColor: AppColors.successGreen,
+      ),
+    );
+    widget.onLoginSuccess();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      appBar: AppBar(
+        backgroundColor: Colors.transparent,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back_rounded),
+          onPressed: widget.onBack,
+        ),
+        title: const Text('Office Member Login'),
+      ),
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(20),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 460),
+              child: Container(
+                padding: const EdgeInsets.all(28),
+                decoration: BoxDecoration(
+                  color: AppColors.white,
+                  borderRadius: BorderRadius.circular(22),
+                  border: Border.all(color: AppColors.border),
+                  boxShadow: [
+                    BoxShadow(
+                      color: AppColors.darkBlue.withValues(alpha: 0.08),
+                      blurRadius: 24,
+                      offset: const Offset(0, 8),
+                    ),
+                  ],
+                ),
+                child: Form(
+                  key: _formKey,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Center(child: OmsLogo(size: 46)),
+                      const SizedBox(height: 22),
+                      const Text(
+                        'Normal Login',
+                        style: TextStyle(
+                          fontSize: 23,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      const Text(
+                        'Sign in to access your assigned office workspace, employees, and daily operations.',
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                      const SizedBox(height: 20),
+                      CustomTextField(
+                        controller: _usernameController,
+                        label: 'Username or Email',
+                        hint: 'e.g. user@oms.com',
+                        prefixIcon: Icons.person_outline_rounded,
+                        keyboardType: TextInputType.emailAddress,
+                        validator: (v) =>
+                            Validators.requiredField(v, 'Username or email'),
+                      ),
+                      const SizedBox(height: 16),
+                      CustomTextField(
+                        controller: _passwordController,
+                        label: 'Password',
+                        hint: 'Enter password',
+                        prefixIcon: Icons.lock_outline_rounded,
+                        isPassword: true,
+                        validator: Validators.password,
+                        onFieldSubmitted: (_) => _login(),
+                      ),
+                      const SizedBox(height: 8),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton(
+                          onPressed: () {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                  'Demo Login: ${AppConstants.demoNormalUsername} / ${AppConstants.demoNormalPassword}',
+                                ),
+                                backgroundColor: AppColors.primaryBlue,
+                              ),
+                            );
+                          },
+                          child: const Text('Forgot Password?'),
+                        ),
+                      ),
+                      if (_errorText != null) ...[
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(12),
+                          margin: const EdgeInsets.only(bottom: 14),
+                          decoration: BoxDecoration(
+                            color: AppColors.lightRed,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Text(
+                            _errorText!,
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              color: AppColors.dangerRed,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
+                      CustomButton(
+                        label: 'Login & Choose Office',
+                        icon: Icons.login_rounded,
+                        expand: true,
+                        isLoading: _isLoading,
+                        onPressed: _login,
+                      ),
+                      const SizedBox(height: 18),
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: AppColors.lightBlue,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: AppColors.border),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.key_rounded,
+                                size: 18, color: AppColors.primaryBlue),
+                            const SizedBox(width: 10),
+                            const Expanded(
+                              child: Text(
+                                'Demo: ${AppConstants.demoNormalUsername} / ${AppConstants.demoNormalPassword}',
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.darkBlue,
+                                ),
+                              ),
+                            ),
+                            TextButton(
+                              onPressed: () {
+                                _usernameController.text =
+                                    AppConstants.demoNormalUsername;
+                                _passwordController.text =
+                                    AppConstants.demoNormalPassword;
+                              },
+                              child: const Text('Fill Demo'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
