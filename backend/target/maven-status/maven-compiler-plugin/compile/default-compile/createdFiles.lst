@@ -1,1 +1,7 @@
-com\oms\backend\HelloWorld.class
+com\oms\app\controller\package-info.class
+com\oms\app\model\package-info.class
+com\oms\app\service\package-info.class
+com\oms\app\Application.class
+com\oms\app\config\package-info.class
+com\oms\app\dto\package-info.class
+com\oms\app\repository\package-info.class

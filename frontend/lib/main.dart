@@ -1,27 +1,23 @@
 import 'package:flutter/material.dart';
 
 void main() {
-  runApp(const HelloWorldApp());
+  runApp(const OmsApp());
 }
 
-class HelloWorldApp extends StatelessWidget {
-  const HelloWorldApp({super.key});
+class OmsApp extends StatelessWidget {
+  const OmsApp({super.key});
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Hello World',
+      title: 'OMS',
       theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: Colors.blue),
+        colorScheme: ColorScheme.fromSeed(seedColor: Colors.indigo),
         useMaterial3: true,
       ),
-      home: Scaffold(
-        appBar: AppBar(title: const Text('Hello World')),
-        body: const Center(
-          child: Text(
-            'Hello, World!',
-            style: TextStyle(fontSize: 24),
-          ),
+      home: const Scaffold(
+        body: Center(
+          child: Text('OMS'),
         ),
       ),
     );
