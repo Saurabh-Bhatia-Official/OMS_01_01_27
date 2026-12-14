@@ -31,6 +31,18 @@ class _SuperAdminDashboardScreenState extends State<SuperAdminDashboardScreen> {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   int _selectedIndex = 0;
 
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      context.read<OfficeProvider>()
+        ..loadSuperAdminDashboard()
+        ..fetchOffices();
+      context.read<UserProvider>().fetchUsers();
+    });
+  }
+
   static const List<SidebarItem> _navItems = [
     SidebarItem(
       label: 'Dashboard',
@@ -68,7 +80,7 @@ class _SuperAdminDashboardScreenState extends State<SuperAdminDashboardScreen> {
     );
     if (!confirmed || !mounted) return;
 
-    context.read<AuthProvider>().logout();
+    await context.read<AuthProvider>().logout();
     widget.onLogout();
   }
 
@@ -98,7 +110,7 @@ class _SuperAdminDashboardScreenState extends State<SuperAdminDashboardScreen> {
       ('Offices Management', 'Add, edit, filter, and manage registered branches'),
       ('Users Management', 'Manage administrators, managers, and staff accounts'),
       ('Reports & Analytics', 'System-wide operational metrics and exports'),
-      ('Settings', 'Workspace configuration and local demo preferences'),
+      ('Settings', 'Workspace configuration and account preferences'),
     ];
 
     return Scaffold(
@@ -163,12 +175,17 @@ class _SuperAdminOverview extends StatelessWidget {
   Widget build(BuildContext context) {
     final officeProvider = context.watch<OfficeProvider>();
     final userProvider = context.watch<UserProvider>();
+    final dash = officeProvider.dashboard;
     final cols = Responsive.dashboardGridColumns(context);
+
+    final totalOffices = dash?.totalOffices ?? officeProvider.offices.length;
+    final totalUsers = dash?.totalUsers ?? userProvider.users.length;
+    final totalRecords = dash?.totalRecords ?? (totalOffices + totalUsers);
 
     final cards = [
       DashboardCard(
         title: 'Total Offices',
-        value: Formatters.numberWithCommas(officeProvider.totalOfficesCount),
+        value: Formatters.numberWithCommas(totalOffices),
         icon: Icons.apartment_rounded,
         accentColor: AppColors.primaryBlue,
         trendLabel: 'Active',
@@ -176,20 +193,18 @@ class _SuperAdminOverview extends StatelessWidget {
       ),
       DashboardCard(
         title: 'Total Users',
-        value: Formatters.numberWithCommas(userProvider.totalUsersCount),
+        value: Formatters.numberWithCommas(totalUsers),
         icon: Icons.people_alt_rounded,
         accentColor: AppColors.darkBlue,
-        trendLabel: '+4% mo',
+        trendLabel: 'Synced',
         onTap: () => onNavigateSection(2),
       ),
       DashboardCard(
         title: 'Total Records',
-        value: Formatters.numberWithCommas(
-          officeProvider.totalRecordsCount(userProvider.users.length),
-        ),
+        value: Formatters.numberWithCommas(totalRecords),
         icon: Icons.folder_copy_rounded,
         accentColor: const Color(0xFF2B78B5),
-        trendLabel: 'Synced',
+        trendLabel: 'PostgreSQL',
         onTap: () => onNavigateSection(3),
       ),
       DashboardCard(
@@ -205,6 +220,32 @@ class _SuperAdminOverview extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        if (officeProvider.isLoading && dash == null)
+          const Padding(
+            padding: EdgeInsets.only(bottom: 12),
+            child: LinearProgressIndicator(),
+          ),
+        if (officeProvider.errorMessage != null)
+          Container(
+            width: double.infinity,
+            margin: const EdgeInsets.only(bottom: 14),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: AppColors.lightRed,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.error_outline_rounded, color: AppColors.dangerRed),
+                const SizedBox(width: 8),
+                Expanded(child: Text(officeProvider.errorMessage!)),
+                TextButton(
+                  onPressed: () => officeProvider.loadSuperAdminDashboard(),
+                  child: const Text('Retry'),
+                ),
+              ],
+            ),
+          ),
         GridView.builder(
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
@@ -270,7 +311,10 @@ class _QuickAdminActions extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final offices = context.watch<OfficeProvider>().offices.take(3).toList();
+    final officeProvider = context.watch<OfficeProvider>();
+    final offices = (officeProvider.dashboard?.topOffices.isNotEmpty ?? false)
+        ? officeProvider.dashboard!.topOffices
+        : officeProvider.offices.take(3).toList();
 
     return Container(
       padding: const EdgeInsets.all(20),

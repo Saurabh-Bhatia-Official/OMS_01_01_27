@@ -1,14 +1,12 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:oms_frontend/core/constants/app_colors.dart';
-import 'package:oms_frontend/core/utils/formatters.dart';
-import 'package:oms_frontend/models/activity_model.dart';
-import 'package:oms_frontend/providers/employee_provider.dart';
+import 'package:oms_frontend/providers/office_ops_provider.dart';
 import 'package:oms_frontend/providers/office_provider.dart';
-import 'package:oms_frontend/providers/user_provider.dart';
 import 'package:oms_frontend/widgets/custom_button.dart';
 import 'package:provider/provider.dart';
 
-/// Shared Reports & Analytics screen for Super Admin and Office dashboards.
+/// Shared Reports & Analytics screen powered by Spring Boot /api/reports endpoints.
 class ReportsScreen extends StatefulWidget {
   final bool isSuperAdmin;
   final String officeName;
@@ -26,83 +24,104 @@ class ReportsScreen extends StatefulWidget {
 class _ReportsScreenState extends State<ReportsScreen> {
   String _selectedPeriod = 'This Month';
 
-  void _simulateExport(String title) {
-    if (widget.isSuperAdmin) {
-      context.read<OfficeProvider>().logActivity(
-            title: 'Report exported',
-            subtitle: '$title ($_selectedPeriod)',
-            actor: 'Super Admin',
-            category: ActivityCategory.report,
-          );
-    } else {
-      context
-          .read<EmployeeProvider>()
-          .logReportExport('$title ($_selectedPeriod)');
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _loadReports());
+  }
+
+  void _loadReports() {
+    if (!mounted) return;
+    final officeId = context.read<OfficeProvider>().selectedOffice?.id;
+    context.read<OfficeOpsProvider>().loadReportsSummary(
+          superAdmin: widget.isSuperAdmin,
+          period: _selectedPeriod,
+          officeId: widget.isSuperAdmin ? null : officeId,
+        );
+  }
+
+  Future<void> _exportCsv(String title) async {
+    final opsProvider = context.read<OfficeOpsProvider>();
+    final messenger = ScaffoldMessenger.of(context);
+    final bytes = await opsProvider.exportReport(
+      title: title,
+      period: _selectedPeriod,
+      superAdmin: widget.isSuperAdmin,
+    );
+    if (!mounted) return;
+
+    if (bytes == null) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(opsProvider.errorMessage ?? 'Failed to export report'),
+          backgroundColor: AppColors.dangerRed,
+        ),
+      );
+      return;
     }
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('Exported "$title" ($_selectedPeriod) locally'),
-        backgroundColor: AppColors.successGreen,
+    if (widget.isSuperAdmin) {
+      context.read<OfficeProvider>().fetchActivities();
+    }
+
+    final csvPreview = utf8.decode(bytes, allowMalformed: true);
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Row(
+          children: [
+            const Icon(Icons.download_done_rounded,
+                color: AppColors.successGreen),
+            const SizedBox(width: 10),
+            Expanded(child: Text('Exported: $title')),
+          ],
+        ),
+        content: SizedBox(
+          width: 560,
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'Generated ${bytes.length} bytes ($_selectedPeriod) from Neon PostgreSQL.',
+                  style: const TextStyle(
+                      fontSize: 13, color: AppColors.textSecondary),
+                ),
+                const SizedBox(height: 12),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: AppColors.background,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: AppColors.border),
+                  ),
+                  child: SelectableText(
+                    csvPreview.split('\n').take(12).join('\n'),
+                    style: const TextStyle(fontSize: 11.5, fontFamily: 'monospace'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Close'),
+          ),
+        ],
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final officeProvider = context.watch<OfficeProvider>();
-    final userProvider = context.watch<UserProvider>();
-    final employeeProvider = context.watch<EmployeeProvider>();
-
-    final breakdown = widget.isSuperAdmin
-        ? [
-            (label: 'Active Offices', value: 0.92, count: '${officeProvider.totalOfficesCount} nodes'),
-            (label: 'User Adoption Rate', value: 0.86, count: '${userProvider.totalUsersCount} users'),
-            (label: 'System Availability', value: 0.98, count: '98% uptime'),
-            (label: 'Compliance Audits', value: 0.79, count: '94 / 120 done'),
-          ]
-        : [
-            (label: 'Shift Attendance', value: 0.94, count: '94% on-time'),
-            (label: 'Engineering Utilization', value: 0.88, count: '88% active'),
-            (label: 'Operations Capacity', value: 0.82, count: '${employeeProvider.meetingsShiftsCount} shifts'),
-            (label: 'Report Completion', value: 0.91, count: '${employeeProvider.reportsCount} filed'),
-          ];
-
-    final reports = widget.isSuperAdmin
-        ? [
-            (
-              title: 'Multi-Office Operations Summary',
-              desc: 'Consolidated activity across ${officeProvider.totalOfficesCount} offices',
-              tag: 'Operations',
-            ),
-            (
-              title: 'User Access & Role Audit',
-              desc: '${Formatters.numberWithCommas(userProvider.totalUsersCount)} accounts reviewed across branches',
-              tag: 'Security',
-            ),
-            (
-              title: 'Platform Uptime & SLA Report',
-              desc: '98% system uptime recorded for $_selectedPeriod',
-              tag: 'Infrastructure',
-            ),
-          ]
-        : [
-            (
-              title: '${widget.officeName} Workforce Report',
-              desc: '${Formatters.numberWithCommas(employeeProvider.totalEmployeesCount)} employees across departments',
-              tag: 'Workforce',
-            ),
-            (
-              title: 'Meetings & Shift Coverage',
-              desc: '${employeeProvider.meetingsShiftsCount} scheduled meetings and shifts tracked',
-              tag: 'Scheduling',
-            ),
-            (
-              title: 'Department Productivity Digest',
-              desc: '${employeeProvider.reportsCount} office reports submitted in $_selectedPeriod',
-              tag: 'Performance',
-            ),
-          ];
+    final opsProvider = context.watch<OfficeOpsProvider>();
+    final summary = opsProvider.reportsSummary;
+    final breakdown = summary?.breakdown ?? [];
+    final reports = summary?.availableReports ?? [];
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -127,8 +146,9 @@ class _ReportsScreenState extends State<ReportsScreen> {
                   ),
                 ),
                 const Text(
-                  'Interactive local demo metrics and downloadable summaries',
-                  style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
+                  'Live PostgreSQL metrics and downloadable CSV summaries',
+                  style:
+                      TextStyle(fontSize: 13, color: AppColors.textSecondary),
                 ),
               ],
             ),
@@ -147,14 +167,17 @@ class _ReportsScreenState extends State<ReportsScreen> {
                         value: 'This Quarter', child: Text('This Quarter')),
                   ],
                   onChanged: (v) {
-                    if (v != null) setState(() => _selectedPeriod = v);
+                    if (v != null) {
+                      setState(() => _selectedPeriod = v);
+                      _loadReports();
+                    }
                   },
                 ),
                 const SizedBox(width: 12),
                 CustomButton(
                   label: 'Export All',
                   icon: Icons.download_rounded,
-                  onPressed: () => _simulateExport('Full OMS Report Bundle'),
+                  onPressed: () => _exportCsv('Full OMS Report Bundle'),
                 ),
               ],
             ),
@@ -162,131 +185,137 @@ class _ReportsScreenState extends State<ReportsScreen> {
         ),
         const SizedBox(height: 18),
 
-        // Metric progress breakdown card
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.all(20),
-          decoration: BoxDecoration(
-            color: AppColors.white,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: AppColors.border),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Performance Breakdown ($_selectedPeriod)',
-                style: const TextStyle(
-                  fontSize: 15.5,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.textPrimary,
+        if (opsProvider.isLoading && summary == null)
+          const Center(
+            child: Padding(
+              padding: EdgeInsets.all(36),
+              child: CircularProgressIndicator(),
+            ),
+          )
+        else ...[
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(
+              color: AppColors.white,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: AppColors.border),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Performance Breakdown ($_selectedPeriod)',
+                  style: const TextStyle(
+                    fontSize: 15.5,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textPrimary,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 16),
-              ...breakdown.map((item) => Padding(
-                    padding: const EdgeInsets.only(bottom: 14),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(
-                              item.label,
-                              style: const TextStyle(
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.w600,
+                const SizedBox(height: 16),
+                ...breakdown.map((item) => Padding(
+                      padding: const EdgeInsets.only(bottom: 14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text(
+                                item.label,
+                                style: const TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
                               ),
-                            ),
-                            Text(
-                              item.count,
-                              style: const TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.primaryBlue,
+                              Text(
+                                item.countLabel,
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.primaryBlue,
+                                ),
                               ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 6),
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(8),
-                          child: LinearProgressIndicator(
-                            value: item.value,
-                            minHeight: 8,
-                            backgroundColor: AppColors.lightBlue,
-                            valueColor: const AlwaysStoppedAnimation<Color>(
-                                AppColors.primaryBlue),
+                            ],
                           ),
-                        ),
-                      ],
-                    ),
-                  )),
-            ],
+                          const SizedBox(height: 6),
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(8),
+                            child: LinearProgressIndicator(
+                              value: item.progress.clamp(0.0, 1.0),
+                              minHeight: 8,
+                              backgroundColor: AppColors.lightBlue,
+                              valueColor: const AlwaysStoppedAnimation<Color>(
+                                  AppColors.primaryBlue),
+                            ),
+                          ),
+                        ],
+                      ),
+                    )),
+              ],
+            ),
           ),
-        ),
-        const SizedBox(height: 18),
-
-        // Available report cards
-        ListView.separated(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          itemCount: reports.length,
-          separatorBuilder: (_, __) => const SizedBox(height: 12),
-          itemBuilder: (context, index) {
-            final rep = reports[index];
-            return Container(
-              padding: const EdgeInsets.all(18),
-              decoration: BoxDecoration(
-                color: AppColors.white,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: AppColors.border),
-              ),
-              child: Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: AppColors.lightBlue,
-                      borderRadius: BorderRadius.circular(12),
+          const SizedBox(height: 18),
+          ListView.separated(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: reports.length,
+            separatorBuilder: (_, __) => const SizedBox(height: 12),
+            itemBuilder: (context, index) {
+              final rep = reports[index];
+              return Container(
+                padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(
+                  color: AppColors.white,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: AppColors.border),
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: AppColors.lightBlue,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: const Icon(Icons.summarize_rounded,
+                          color: AppColors.primaryBlue),
                     ),
-                    child: const Icon(Icons.summarize_rounded,
-                        color: AppColors.primaryBlue),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          rep.title,
-                          style: const TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            rep.title,
+                            style: const TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 3),
-                        Text(
-                          rep.desc,
-                          style: const TextStyle(
-                            fontSize: 13,
-                            color: AppColors.textSecondary,
+                          const SizedBox(height: 3),
+                          Text(
+                            rep.description,
+                            style: const TextStyle(
+                              fontSize: 13,
+                              color: AppColors.textSecondary,
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 10),
-                  OutlinedButton.icon(
-                    onPressed: () => _simulateExport(rep.title),
-                    icon: const Icon(Icons.file_download_outlined, size: 18),
-                    label: const Text('Export'),
-                  ),
-                ],
-              ),
-            );
-          },
-        ),
+                    const SizedBox(width: 10),
+                    OutlinedButton.icon(
+                      onPressed: () => _exportCsv(rep.title),
+                      icon: const Icon(Icons.file_download_outlined, size: 18),
+                      label: const Text('Export'),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+        ],
       ],
     );
   }

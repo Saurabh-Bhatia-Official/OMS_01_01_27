@@ -42,19 +42,17 @@ class _SuperAdminLoginScreenState extends State<SuperAdminLoginScreen> {
     if (!_formKey.currentState!.validate()) return;
 
     setState(() => _isLoading = true);
-    await Future<void>.delayed(const Duration(milliseconds: 350));
+    final auth = context.read<AuthProvider>();
+    final ok = await auth.loginSuperAdmin(
+      username: _usernameController.text,
+      password: _passwordController.text,
+    );
     if (!mounted) return;
-
-    final ok = context.read<AuthProvider>().loginSuperAdmin(
-          username: _usernameController.text,
-          password: _passwordController.text,
-        );
 
     setState(() => _isLoading = false);
     if (!ok) {
       setState(() {
-        _errorText =
-            'Invalid credentials. Try demo username "${AppConstants.demoSuperAdminUsername}" and password "${AppConstants.demoSuperAdminPassword}".';
+        _errorText = auth.errorMessage ?? 'Invalid Super Admin credentials.';
       });
       return;
     }
@@ -112,18 +110,27 @@ class _SuperAdminLoginScreenState extends State<SuperAdminLoginScreen> {
             onPressed: () => Navigator.of(ctx).pop(),
             child: const Text('Close'),
           ),
-          ElevatedButton(
-            onPressed: () {
-              Navigator.of(ctx).pop();
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('Demo reset instructions sent locally.'),
-                  backgroundColor: AppColors.primaryBlue,
-                ),
-              );
-            },
-            child: const Text('Send Reset Link'),
-          ),
+            ElevatedButton(
+              onPressed: () async {
+                final email = resetEmailController.text.trim();
+                final messenger = ScaffoldMessenger.of(context);
+                Navigator.of(ctx).pop();
+                if (email.isNotEmpty) {
+                  try {
+                    final msg = await context
+                        .read<AuthProvider>()
+                        .requestPasswordReset(email);
+                    messenger.showSnackBar(
+                      SnackBar(
+                        content: Text(msg),
+                        backgroundColor: AppColors.primaryBlue,
+                      ),
+                    );
+                  } catch (_) {}
+                }
+              },
+              child: const Text('Send Reset Link'),
+            ),
         ],
       ),
     ).whenComplete(resetEmailController.dispose);

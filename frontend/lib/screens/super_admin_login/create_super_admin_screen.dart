@@ -1,10 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:oms_frontend/core/constants/app_colors.dart';
 import 'package:oms_frontend/core/utils/validators.dart';
-import 'package:oms_frontend/models/user_model.dart';
 import 'package:oms_frontend/providers/auth_provider.dart';
 import 'package:oms_frontend/providers/office_provider.dart';
-import 'package:oms_frontend/providers/user_provider.dart';
 import 'package:oms_frontend/widgets/custom_button.dart';
 import 'package:oms_frontend/widgets/custom_text_field.dart';
 import 'package:oms_frontend/widgets/oms_logo.dart';
@@ -43,37 +41,31 @@ class _CreateSuperAdminScreenState extends State<CreateSuperAdminScreen> {
     if (!_formKey.currentState!.validate()) return;
 
     setState(() => _isLoading = true);
-    await Future<void>.delayed(const Duration(milliseconds: 350));
-    if (!mounted) return;
-
     final authProvider = context.read<AuthProvider>();
-    final userProvider = context.read<UserProvider>();
     final officeProvider = context.read<OfficeProvider>();
 
-    final officeName =
-        authProvider.pendingCreatedOffice?.name ?? 'Headquarters (India)';
-
-    authProvider.registerSuperAdmin(
+    final ok = await authProvider.registerSuperAdmin(
       fullName: _fullNameController.text,
       username: _usernameController.text,
       email: _emailController.text,
       password: _passwordController.text,
+      officeId: authProvider.pendingCreatedOffice?.id,
+      officeName: authProvider.pendingCreatedOffice?.name,
     );
-
-    userProvider.addUser(
-      UserModel(
-        id: 'usr-${DateTime.now().millisecondsSinceEpoch}',
-        fullName: _fullNameController.text.trim(),
-        username: _usernameController.text.trim(),
-        email: _emailController.text.trim(),
-        role: 'Super Admin',
-        officeName: officeName,
-        status: 'Active',
-        lastLogin: DateTime.now(),
-      ),
-    );
+    if (!mounted) return;
 
     setState(() => _isLoading = false);
+    if (!ok) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+              authProvider.errorMessage ?? 'Unable to create Super Admin account.'),
+          backgroundColor: AppColors.dangerRed,
+        ),
+      );
+      return;
+    }
+
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(

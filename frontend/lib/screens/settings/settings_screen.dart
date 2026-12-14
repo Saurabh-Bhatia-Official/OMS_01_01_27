@@ -1,14 +1,14 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:oms_frontend/core/constants/app_colors.dart';
 import 'package:oms_frontend/providers/auth_provider.dart';
 import 'package:oms_frontend/providers/employee_provider.dart';
 import 'package:oms_frontend/providers/office_provider.dart';
 import 'package:oms_frontend/providers/user_provider.dart';
-import 'package:oms_frontend/widgets/confirm_dialog.dart';
 import 'package:oms_frontend/widgets/custom_button.dart';
 import 'package:provider/provider.dart';
 
-/// Shared Settings screen supporting local SharedPreferences toggles & mock reset.
+/// Shared Settings & Profile screen supporting Cloudinary avatar upload & DB-backed preferences.
 class SettingsScreen extends StatelessWidget {
   final bool isSuperAdmin;
   final String? activeOfficeName;
@@ -21,14 +21,52 @@ class SettingsScreen extends StatelessWidget {
     this.onSwitchOffice,
   });
 
+  Future<void> _uploadAvatar(BuildContext context) async {
+    final result = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['jpg', 'jpeg', 'png', 'webp'],
+      withData: true,
+    );
+    if (result == null || result.files.isEmpty || !context.mounted) return;
+    final file = result.files.first;
+    if (file.bytes == null) return;
+
+    final auth = context.read<AuthProvider>();
+    final messenger = ScaffoldMessenger.of(context);
+    final ok = await auth.uploadMyAvatar(file.bytes!, file.name);
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(ok
+            ? 'Profile photo uploaded to Cloudinary'
+            : (auth.errorMessage ?? 'Failed to upload photo')),
+        backgroundColor: ok ? AppColors.successGreen : AppColors.dangerRed,
+      ),
+    );
+  }
+
+  Future<void> _deleteAvatar(BuildContext context) async {
+    final auth = context.read<AuthProvider>();
+    final messenger = ScaffoldMessenger.of(context);
+    final ok = await auth.deleteMyAvatar();
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(ok
+            ? 'Profile photo removed'
+            : (auth.errorMessage ?? 'Failed to remove photo')),
+        backgroundColor: ok ? AppColors.primaryBlue : AppColors.dangerRed,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
+    final avatarUrl = auth.currentUserAvatarUrl;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Account summary card
+        // Account summary card with Cloudinary Avatar
         Container(
           width: double.infinity,
           padding: const EdgeInsets.all(20),
@@ -37,24 +75,32 @@ class SettingsScreen extends StatelessWidget {
             borderRadius: BorderRadius.circular(16),
             border: Border.all(color: AppColors.border),
           ),
-          child: Row(
+          child: Wrap(
+            spacing: 16,
+            runSpacing: 12,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               CircleAvatar(
-                radius: 28,
+                radius: 30,
                 backgroundColor: AppColors.primaryBlue,
-                child: Text(
-                  auth.currentUserName.isNotEmpty
-                      ? auth.currentUserName[0].toUpperCase()
-                      : 'U',
-                  style: const TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.white,
-                  ),
-                ),
+                backgroundImage: avatarUrl != null && avatarUrl.isNotEmpty
+                    ? NetworkImage(avatarUrl)
+                    : null,
+                child: (avatarUrl == null || avatarUrl.isEmpty)
+                    ? Text(
+                        auth.currentUserName.isNotEmpty
+                            ? auth.currentUserName[0].toUpperCase()
+                            : 'U',
+                        style: const TextStyle(
+                          fontSize: 22,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.white,
+                        ),
+                      )
+                    : null,
               ),
-              const SizedBox(width: 16),
-              Expanded(
+              SizedBox(
+                width: 320,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -77,12 +123,34 @@ class SettingsScreen extends StatelessWidget {
                   ],
                 ),
               ),
-              if (!isSuperAdmin && onSwitchOffice != null)
-                OutlinedButton.icon(
-                  onPressed: onSwitchOffice,
-                  icon: const Icon(Icons.swap_horiz_rounded, size: 18),
-                  label: const Text('Switch Office'),
-                ),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: auth.isLoading ? null : () => _uploadAvatar(context),
+                    icon: const Icon(Icons.photo_camera_outlined, size: 18),
+                    label: Text(avatarUrl != null && avatarUrl.isNotEmpty
+                        ? 'Replace Photo'
+                        : 'Upload Photo'),
+                  ),
+                  if (avatarUrl != null && avatarUrl.isNotEmpty)
+                    OutlinedButton.icon(
+                      onPressed:
+                          auth.isLoading ? null : () => _deleteAvatar(context),
+                      style: OutlinedButton.styleFrom(
+                          foregroundColor: AppColors.dangerRed),
+                      icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                      label: const Text('Remove'),
+                    ),
+                  if (!isSuperAdmin && onSwitchOffice != null)
+                    OutlinedButton.icon(
+                      onPressed: onSwitchOffice,
+                      icon: const Icon(Icons.swap_horiz_rounded, size: 18),
+                      label: const Text('Switch Office'),
+                    ),
+                ],
+              ),
             ],
           ),
         ),
@@ -135,7 +203,7 @@ class SettingsScreen extends StatelessWidget {
                   activeThumbColor: AppColors.primaryBlue,
                   title: const Text('Automated Daily Snapshot'),
                   subtitle: const Text(
-                      'Keep local demo configuration synced via SharedPreferences'),
+                      'Sync workspace preferences with Neon PostgreSQL'),
                   value: auth.autoBackup,
                   onChanged: (v) => auth.updatePreference(autoBackup: v),
                 ),
@@ -145,7 +213,7 @@ class SettingsScreen extends StatelessWidget {
         ),
         const SizedBox(height: 18),
 
-        // Demo Data management card
+        // Live Backend Sync card
         Container(
           width: double.infinity,
           padding: const EdgeInsets.all(20),
@@ -161,7 +229,7 @@ class SettingsScreen extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Reset Demo Data',
+                      'Workspace Data Sync',
                       style: TextStyle(
                         fontSize: 15.5,
                         fontWeight: FontWeight.w700,
@@ -169,7 +237,7 @@ class SettingsScreen extends StatelessWidget {
                     ),
                     SizedBox(height: 4),
                     Text(
-                      'Restore the original 12 offices, 245 users, and 3,250 employees sample dataset.',
+                      'All offices, users, employees, and media records are persisted in Neon PostgreSQL and Cloudinary.',
                       style: TextStyle(
                           fontSize: 13, color: AppColors.textSecondary),
                     ),
@@ -178,26 +246,25 @@ class SettingsScreen extends StatelessWidget {
               ),
               const SizedBox(width: 14),
               CustomButton(
-                label: 'Reset Data',
-                icon: Icons.restart_alt_rounded,
+                label: 'Refresh Data',
+                icon: Icons.sync_rounded,
                 variant: CustomButtonVariant.outlined,
                 onPressed: () async {
-                  final ok = await showConfirmDialog(
-                    context,
-                    title: 'Reset Demo Dataset',
-                    message:
-                        'Restore all offices, users, and employee records back to initial mock values?',
-                    confirmLabel: 'Reset',
-                    isDestructive: false,
-                  );
-                  if (!ok || !context.mounted) return;
-
-                  context.read<OfficeProvider>().resetMockData();
-                  context.read<UserProvider>().resetMockData();
-                  context.read<EmployeeProvider>().resetMockData();
-                  ScaffoldMessenger.of(context).showSnackBar(
+                  final messenger = ScaffoldMessenger.of(context);
+                  final officeProvider = context.read<OfficeProvider>();
+                  final userProvider = context.read<UserProvider>();
+                  final employeeProvider = context.read<EmployeeProvider>();
+                  await officeProvider.fetchOffices();
+                  if (isSuperAdmin) {
+                    await officeProvider.loadSuperAdminDashboard();
+                    await userProvider.fetchUsers();
+                  } else {
+                    await employeeProvider.fetchEmployees(
+                        officeId: officeProvider.selectedOffice?.id);
+                  }
+                  messenger.showSnackBar(
                     const SnackBar(
-                      content: Text('Demo dataset restored to initial values'),
+                      content: Text('Workspace synchronized with backend'),
                       backgroundColor: AppColors.successGreen,
                     ),
                   );

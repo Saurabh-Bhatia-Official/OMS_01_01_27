@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:oms_frontend/core/constants/app_colors.dart';
 import 'package:oms_frontend/core/utils/formatters.dart';
 import 'package:oms_frontend/core/utils/responsive.dart';
-import 'package:oms_frontend/models/activity_model.dart';
 import 'package:oms_frontend/models/user_model.dart';
 import 'package:oms_frontend/providers/office_provider.dart';
 import 'package:oms_frontend/providers/user_provider.dart';
@@ -23,6 +22,16 @@ class _UsersScreenState extends State<UsersScreen> {
   final _searchController = TextEditingController();
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      context.read<UserProvider>().fetchUsers();
+      context.read<OfficeProvider>().fetchOffices();
+    });
+  }
+
+  @override
   void dispose() {
     _searchController.dispose();
     super.dispose();
@@ -36,36 +45,40 @@ class _UsersScreenState extends State<UsersScreen> {
       context: context,
       builder: (_) => UserFormDialog(
         existingUser: existing,
-        onSave: (user) {
-          if (existing == null) {
-            userProvider.addUser(user);
-            officeProvider.logActivity(
-              title: 'User account created',
-              subtitle: '${user.fullName} (${user.role}) • ${user.officeName}',
-              actor: 'Super Admin',
-              category: ActivityCategory.user,
-            );
-            ScaffoldMessenger.of(context).showSnackBar(
+        onSave: (user, {password, avatarBytes, avatarFilename, removeAvatar = false}) async {
+          final messenger = ScaffoldMessenger.of(context);
+          final saved = existing == null
+              ? await userProvider.addUser(user, password: password)
+              : await userProvider.updateUser(user, password: password);
+
+          if (saved == null) {
+            messenger.showSnackBar(
               SnackBar(
-                content: Text('User "${user.fullName}" added'),
-                backgroundColor: AppColors.successGreen,
+                content: Text(userProvider.errorMessage ?? 'Failed to save user'),
+                backgroundColor: AppColors.dangerRed,
               ),
             );
-          } else {
-            userProvider.updateUser(user);
-            officeProvider.logActivity(
-              title: 'User account updated',
-              subtitle: '${user.fullName} (${user.role} • ${user.status})',
-              actor: 'Super Admin',
-              category: ActivityCategory.user,
-            );
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text('User "${user.fullName}" updated'),
-                backgroundColor: AppColors.primaryBlue,
-              ),
-            );
+            return;
           }
+
+          if (avatarBytes != null && avatarFilename != null) {
+            await userProvider.uploadUserAvatar(
+                saved.id, avatarBytes, avatarFilename);
+          } else if (removeAvatar && existing?.avatarPublicId != null) {
+            await userProvider.deleteUserAvatar(saved.id);
+          }
+
+          await officeProvider.loadSuperAdminDashboard();
+          messenger.showSnackBar(
+            SnackBar(
+              content: Text(existing == null
+                  ? 'User "${saved.fullName}" added'
+                  : 'User "${saved.fullName}" updated'),
+              backgroundColor: existing == null
+                  ? AppColors.successGreen
+                  : AppColors.primaryBlue,
+            ),
+          );
         },
       ),
     );
@@ -80,16 +93,17 @@ class _UsersScreenState extends State<UsersScreen> {
     );
     if (!confirmed || !mounted) return;
 
-    context.read<UserProvider>().deleteUser(user.id);
-    context.read<OfficeProvider>().logActivity(
-          title: 'User removed',
-          subtitle: '${user.fullName} removed from directory',
-          actor: 'Super Admin',
-          category: ActivityCategory.user,
-        );
+    final userProvider = context.read<UserProvider>();
+    final ok = await userProvider.deleteUser(user.id);
+    if (!mounted) return;
+    if (ok) {
+      context.read<OfficeProvider>().loadSuperAdminDashboard();
+    }
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('User "${user.fullName}" deleted'),
+        content: Text(ok
+            ? 'User "${user.fullName}" deleted'
+            : (userProvider.errorMessage ?? 'Failed to delete user')),
         backgroundColor: AppColors.dangerRed,
       ),
     );
@@ -175,7 +189,14 @@ class _UsersScreenState extends State<UsersScreen> {
         ),
         const SizedBox(height: 18),
 
-        if (users.isEmpty)
+        if (provider.isLoading && provider.users.isEmpty)
+          const Center(
+            child: Padding(
+              padding: EdgeInsets.all(36),
+              child: CircularProgressIndicator(),
+            ),
+          )
+        else if (users.isEmpty)
           Container(
             width: double.infinity,
             padding: const EdgeInsets.all(36),

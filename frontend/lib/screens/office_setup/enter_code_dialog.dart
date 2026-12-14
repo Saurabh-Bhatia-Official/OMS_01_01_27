@@ -36,15 +36,14 @@ class _EnterCodeDialogState extends State<EnterCodeDialog> {
     if (!_formKey.currentState!.validate()) return;
 
     setState(() => _isLoading = true);
-    await Future<void>.delayed(const Duration(milliseconds: 300));
+    final officeProvider = context.read<OfficeProvider>();
+    final verified = await officeProvider.verifyOfficeCode(_codeController.text);
     if (!mounted) return;
 
-    final officeProvider = context.read<OfficeProvider>();
-    final ok = officeProvider.verifyOfficeCode(_codeController.text);
-
     setState(() => _isLoading = false);
-    if (!ok) {
-      setState(() => _errorMessage = 'Invalid 12-digit code. Please verify.');
+    if (verified == null) {
+      setState(() => _errorMessage =
+          officeProvider.errorMessage ?? 'Invalid 12-digit code. Please verify.');
       return;
     }
 

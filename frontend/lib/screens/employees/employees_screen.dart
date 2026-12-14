@@ -21,6 +21,16 @@ class _EmployeesScreenState extends State<EmployeesScreen> {
   final _searchController = TextEditingController();
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final officeId = context.read<OfficeProvider>().selectedOffice?.id;
+      context.read<EmployeeProvider>().fetchEmployees(officeId: officeId);
+    });
+  }
+
+  @override
   void dispose() {
     _searchController.dispose();
     super.dispose();
@@ -36,24 +46,55 @@ class _EmployeesScreenState extends State<EmployeesScreen> {
       builder: (_) => EmployeeFormDialog(
         existingEmployee: existing,
         officeId: officeId,
-        onSave: (employee) {
-          if (existing == null) {
-            employeeProvider.addEmployee(employee);
-            ScaffoldMessenger.of(context).showSnackBar(
+        onSave: (
+          employee, {
+          photoBytes,
+          photoFilename,
+          removePhoto = false,
+          docBytes,
+          docFilename,
+          removeDoc = false,
+        }) async {
+          final messenger = ScaffoldMessenger.of(context);
+          final saved = existing == null
+              ? await employeeProvider.addEmployee(employee)
+              : await employeeProvider.updateEmployee(employee);
+
+          if (saved == null) {
+            messenger.showSnackBar(
               SnackBar(
-                content: Text('Employee "${employee.fullName}" added'),
-                backgroundColor: AppColors.successGreen,
+                content: Text(employeeProvider.errorMessage ??
+                    'Failed to save employee'),
+                backgroundColor: AppColors.dangerRed,
               ),
             );
-          } else {
-            employeeProvider.updateEmployee(employee);
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text('Employee "${employee.fullName}" updated'),
-                backgroundColor: AppColors.primaryBlue,
-              ),
-            );
+            return;
           }
+
+          if (photoBytes != null && photoFilename != null) {
+            await employeeProvider.uploadEmployeePhoto(
+                saved.id, photoBytes, photoFilename);
+          } else if (removePhoto && existing?.photoPublicId != null) {
+            await employeeProvider.deleteEmployeePhoto(saved.id);
+          }
+
+          if (docBytes != null && docFilename != null) {
+            await employeeProvider.uploadEmployeeDocument(
+                saved.id, docBytes, docFilename);
+          } else if (removeDoc && existing?.documentPublicId != null) {
+            await employeeProvider.deleteEmployeeDocument(saved.id);
+          }
+
+          messenger.showSnackBar(
+            SnackBar(
+              content: Text(existing == null
+                  ? 'Employee "${saved.fullName}" added'
+                  : 'Employee "${saved.fullName}" updated'),
+              backgroundColor: existing == null
+                  ? AppColors.successGreen
+                  : AppColors.primaryBlue,
+            ),
+          );
         },
       ),
     );
@@ -69,10 +110,14 @@ class _EmployeesScreenState extends State<EmployeesScreen> {
     );
     if (!confirmed || !mounted) return;
 
-    context.read<EmployeeProvider>().deleteEmployee(employee.id);
+    final employeeProvider = context.read<EmployeeProvider>();
+    final ok = await employeeProvider.deleteEmployee(employee.id);
+    if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('Employee "${employee.fullName}" deleted'),
+        content: Text(ok
+            ? 'Employee "${employee.fullName}" deleted'
+            : (employeeProvider.errorMessage ?? 'Failed to delete employee')),
         backgroundColor: AppColors.dangerRed,
       ),
     );
@@ -161,7 +206,14 @@ class _EmployeesScreenState extends State<EmployeesScreen> {
         ),
         const SizedBox(height: 18),
 
-        if (employees.isEmpty)
+        if (provider.isLoading && provider.employees.isEmpty)
+          const Center(
+            child: Padding(
+              padding: EdgeInsets.all(36),
+              child: CircularProgressIndicator(),
+            ),
+          )
+        else if (employees.isEmpty)
           Container(
             width: double.infinity,
             padding: const EdgeInsets.all(36),

@@ -77,7 +77,7 @@ class AccountCreatedScreen extends StatelessWidget {
                     ),
                     const SizedBox(height: 10),
                     const Text(
-                      'Your office workspace has been provisioned locally. Next, create a Super Admin account to manage branches, users, and reports.',
+                      'Your office workspace has been provisioned in the database. Next, create a Super Admin account to manage branches, users, and reports.',
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         fontSize: 14,

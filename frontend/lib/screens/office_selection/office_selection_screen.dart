@@ -30,9 +30,12 @@ class _OfficeSelectionScreenState extends State<OfficeSelectionScreen> {
   @override
   void initState() {
     super.initState();
-    // Do not pre-select if user wants to validate selection explicitly;
-    // keep null initially so validation works when Continue is pressed without choosing.
     _selected = null;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        context.read<OfficeProvider>().fetchSelectableOffices();
+      }
+    });
   }
 
   void _handleContinue() {
@@ -56,11 +59,8 @@ class _OfficeSelectionScreenState extends State<OfficeSelectionScreen> {
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
-    final offices = context.watch<OfficeProvider>().offices;
-    // Feature the 3 sample offices first (Headquarters (India), Mumbai Branch Office, Client Regional Office)
-    // plus any other active offices.
-    final selectableOffices =
-        offices.where((o) => o.status == 'Active').take(3).toList();
+    final officeProvider = context.watch<OfficeProvider>();
+    final selectableOffices = officeProvider.selectableOffices;
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -110,25 +110,56 @@ class _OfficeSelectionScreenState extends State<OfficeSelectionScreen> {
                     ],
                   ),
                   const SizedBox(height: 22),
-                  ListView.separated(
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    itemCount: selectableOffices.length,
-                    separatorBuilder: (_, __) => const SizedBox(height: 12),
-                    itemBuilder: (context, index) {
-                      final office = selectableOffices[index];
-                      return OfficeCard(
-                        office: office,
-                        isSelected: _selected?.id == office.id,
-                        onTap: () {
-                          setState(() {
-                            _selected = office;
-                            _validationError = null;
-                          });
-                        },
-                      );
-                    },
-                  ),
+                  if (officeProvider.isLoading && selectableOffices.isEmpty)
+                    const Center(
+                      child: Padding(
+                        padding: EdgeInsets.all(32),
+                        child: CircularProgressIndicator(),
+                      ),
+                    )
+                  else if (officeProvider.errorMessage != null &&
+                      selectableOffices.isEmpty)
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: AppColors.lightRed,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.error_outline_rounded,
+                              color: AppColors.dangerRed),
+                          const SizedBox(width: 10),
+                          Expanded(child: Text(officeProvider.errorMessage!)),
+                          TextButton(
+                            onPressed: () =>
+                                officeProvider.fetchSelectableOffices(),
+                            child: const Text('Retry'),
+                          ),
+                        ],
+                      ),
+                    )
+                  else
+                    ListView.separated(
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      itemCount: selectableOffices.length,
+                      separatorBuilder: (_, __) => const SizedBox(height: 12),
+                      itemBuilder: (context, index) {
+                        final office = selectableOffices[index];
+                        return OfficeCard(
+                          office: office,
+                          isSelected: _selected?.id == office.id,
+                          onTap: () {
+                            setState(() {
+                              _selected = office;
+                              _validationError = null;
+                            });
+                          },
+                        );
+                      },
+                    ),
                   if (_validationError != null) ...[
                     const SizedBox(height: 14),
                     Container(

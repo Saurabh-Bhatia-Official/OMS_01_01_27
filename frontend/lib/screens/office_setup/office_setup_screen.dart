@@ -38,7 +38,7 @@ class OfficeSetupScreen extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text(
-                'This OMS frontend runs with local demo state and sample records.',
+                'Connect to your OMS Spring Boot backend workspace using a 12-digit office code or create a new office.',
                 style: TextStyle(fontSize: 13.5, color: AppColors.textSecondary),
               ),
               const SizedBox(height: 14),

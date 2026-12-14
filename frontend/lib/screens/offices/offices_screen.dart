@@ -21,6 +21,16 @@ class _OfficesScreenState extends State<OfficesScreen> {
   final _searchController = TextEditingController();
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        context.read<OfficeProvider>().fetchOffices();
+      }
+    });
+  }
+
+  @override
   void dispose() {
     _searchController.dispose();
     super.dispose();
@@ -32,24 +42,49 @@ class _OfficesScreenState extends State<OfficesScreen> {
       context: context,
       builder: (_) => OfficeFormDialog(
         existingOffice: existing,
-        onSave: (office) {
-          if (existing == null) {
-            provider.addOffice(office);
-            ScaffoldMessenger.of(context).showSnackBar(
+        onSave: (office, {logoBytes, logoFilename, removeLogo = false}) async {
+          final messenger = ScaffoldMessenger.of(context);
+          final saved = existing == null
+              ? await provider.addOffice(office)
+              : await provider.updateOffice(office);
+
+          if (saved == null) {
+            messenger.showSnackBar(
               SnackBar(
-                content: Text('Office "${office.name}" added'),
-                backgroundColor: AppColors.successGreen,
+                content: Text(provider.errorMessage ?? 'Failed to save office'),
+                backgroundColor: AppColors.dangerRed,
               ),
             );
-          } else {
-            provider.updateOffice(office);
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text('Office "${office.name}" updated'),
-                backgroundColor: AppColors.primaryBlue,
-              ),
-            );
+            return;
           }
+
+          if (logoBytes != null && logoFilename != null) {
+            final withLogo = await provider.uploadOfficeLogo(
+                saved.id, logoBytes, logoFilename);
+            if (withLogo == null && provider.errorMessage != null) {
+              messenger.showSnackBar(
+                SnackBar(
+                  content: Text(
+                      'Office saved, but logo upload failed: ${provider.errorMessage}'),
+                  backgroundColor: AppColors.warningAmber,
+                ),
+              );
+              return;
+            }
+          } else if (removeLogo && existing?.logoPublicId != null) {
+            await provider.deleteOfficeLogo(saved.id);
+          }
+
+          messenger.showSnackBar(
+            SnackBar(
+              content: Text(existing == null
+                  ? 'Office "${saved.name}" added'
+                  : 'Office "${saved.name}" updated'),
+              backgroundColor: existing == null
+                  ? AppColors.successGreen
+                  : AppColors.primaryBlue,
+            ),
+          );
         },
       ),
     );
@@ -60,15 +95,19 @@ class _OfficesScreenState extends State<OfficesScreen> {
       context,
       title: 'Delete Office',
       message:
-          'Are you sure you want to remove "${office.name}"? This updates the local demo directory.',
+          'Are you sure you want to remove "${office.name}" from the database?',
       confirmLabel: 'Delete',
     );
     if (!confirmed || !mounted) return;
 
-    context.read<OfficeProvider>().deleteOffice(office.id);
+    final provider = context.read<OfficeProvider>();
+    final ok = await provider.deleteOffice(office.id);
+    if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('Office "${office.name}" deleted'),
+        content: Text(ok
+            ? 'Office "${office.name}" deleted'
+            : (provider.errorMessage ?? 'Failed to delete office')),
         backgroundColor: AppColors.dangerRed,
       ),
     );
@@ -138,7 +177,14 @@ class _OfficesScreenState extends State<OfficesScreen> {
         ),
         const SizedBox(height: 18),
 
-        if (offices.isEmpty)
+        if (provider.isLoading && provider.offices.isEmpty)
+          const Center(
+            child: Padding(
+              padding: EdgeInsets.all(36),
+              child: CircularProgressIndicator(),
+            ),
+          )
+        else if (offices.isEmpty)
           _EmptyOfficeState(
             onReset: () {
               _searchController.clear();
