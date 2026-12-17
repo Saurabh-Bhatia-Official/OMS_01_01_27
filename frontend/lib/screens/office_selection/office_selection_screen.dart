@@ -30,9 +30,12 @@ class _OfficeSelectionScreenState extends State<OfficeSelectionScreen> {
   @override
   void initState() {
     super.initState();
-    // Do not pre-select if user wants to validate selection explicitly;
-    // keep null initially so validation works when Continue is pressed without choosing.
     _selected = null;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        context.read<OfficeProvider>().loadSelectableOffices();
+      }
+    });
   }
 
   void _handleContinue() {
@@ -56,11 +59,8 @@ class _OfficeSelectionScreenState extends State<OfficeSelectionScreen> {
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
-    final offices = context.watch<OfficeProvider>().offices;
-    // Feature the 3 sample offices first (Headquarters (India), Mumbai Branch Office, Client Regional Office)
-    // plus any other active offices.
-    final selectableOffices =
-        offices.where((o) => o.status == 'Active').take(3).toList();
+    final officeProvider = context.watch<OfficeProvider>();
+    final selectableOffices = officeProvider.selectableOffices.take(6).toList();
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -110,7 +110,30 @@ class _OfficeSelectionScreenState extends State<OfficeSelectionScreen> {
                     ],
                   ),
                   const SizedBox(height: 22),
-                  ListView.separated(
+                  if (officeProvider.isLoading && selectableOffices.isEmpty)
+                    const Center(
+                      child: Padding(
+                        padding: EdgeInsets.all(24),
+                        child: CircularProgressIndicator(),
+                      ),
+                    )
+                  else if (selectableOffices.isEmpty)
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(24),
+                      decoration: BoxDecoration(
+                        color: AppColors.white,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: AppColors.border),
+                      ),
+                      child: Text(
+                        officeProvider.lastError ??
+                            'No active offices found for your account.',
+                        style: const TextStyle(color: AppColors.textSecondary),
+                      ),
+                    )
+                  else
+                    ListView.separated(
                     shrinkWrap: true,
                     physics: const NeverScrollableScrollPhysics(),
                     itemCount: selectableOffices.length,

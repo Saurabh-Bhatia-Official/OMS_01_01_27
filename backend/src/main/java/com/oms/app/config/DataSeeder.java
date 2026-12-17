@@ -2,6 +2,9 @@ package com.oms.app.config;
 
 import com.oms.app.model.*;
 import com.oms.app.repository.*;
+import com.oms.app.service.RbacService;
+import com.oms.app.service.SystemBackupService;
+import com.oms.app.service.WorkspaceConfigService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.CommandLineRunner;
@@ -30,18 +33,110 @@ public class DataSeeder {
             OfficeMeetingRepository meetingRepository,
             OfficeNoticeRepository noticeRepository,
             AttendanceRecordRepository attendanceRepository,
+            HolidayRepository holidayRepository,
+            ShiftDefinitionRepository shiftRepository,
+            ShiftRosterRepository rosterRepository,
+            AppNotificationRepository notificationRepository,
+            SystemBackupRepository backupRepository,
+            WorkspaceConfigService workspaceConfigService,
+            RbacService rbacService,
+            SystemBackupService systemBackupService,
             PasswordEncoder passwordEncoder) {
         return args -> {
-            if (officeRepository.count() > 0) {
-                return;
+            if (officeRepository.count() == 0) {
+                seedInitialData(
+                        officeRepository, userRepository, employeeRepository,
+                        activityRepository, taskRepository, meetingRepository,
+                        noticeRepository, attendanceRepository, passwordEncoder
+                );
+                log.info("Initialized Neon PostgreSQL OMS baseline records.");
             }
-            seedInitialData(
-                    officeRepository, userRepository, employeeRepository,
-                    activityRepository, taskRepository, meetingRepository,
-                    noticeRepository, attendanceRepository, passwordEncoder
+            seedExtendedModules(
+                    officeRepository, employeeRepository, holidayRepository,
+                    shiftRepository, rosterRepository, notificationRepository,
+                    backupRepository, workspaceConfigService, rbacService, systemBackupService
             );
-            log.info("Initialized Neon PostgreSQL OMS baseline records.");
         };
+    }
+
+    @Transactional
+    protected void seedExtendedModules(
+            OfficeRepository officeRepository,
+            EmployeeRepository employeeRepository,
+            HolidayRepository holidayRepository,
+            ShiftDefinitionRepository shiftRepository,
+            ShiftRosterRepository rosterRepository,
+            AppNotificationRepository notificationRepository,
+            SystemBackupRepository backupRepository,
+            WorkspaceConfigService workspaceConfigService,
+            RbacService rbacService,
+            SystemBackupService systemBackupService) {
+
+        workspaceConfigService.getOrCreateSettings(null);
+        rbacService.ensureDefaultsSeeded();
+
+        Office hq = officeRepository.findById("off-1").orElseGet(() ->
+                officeRepository.findAll().stream().findFirst().orElse(null));
+
+        if (holidayRepository.count() == 0) {
+            int year = LocalDate.now().getYear();
+            holidayRepository.saveAll(List.of(
+                    makeHoliday(null, LocalDate.of(year, 1, 26), "Republic Day", "Public", "National Holiday"),
+                    makeHoliday(null, LocalDate.of(year, 8, 15), "Independence Day", "Public", "National Holiday"),
+                    makeHoliday(null, LocalDate.of(year, 10, 2), "Gandhi Jayanti", "Public", "National Holiday"),
+                    makeHoliday(hq, LocalDate.of(year, 11, 1), "Karnataka Rajyotsava", "Regional", "Bengaluru HQ Regional Holiday")
+            ));
+        }
+
+        if (shiftRepository.count() == 0) {
+            ShiftDefinition s1 = makeShift(hq, "Morning Shift", "Standard", "09:00", "17:30", 15, 120);
+            ShiftDefinition s2 = makeShift(hq, "General Shift", "Flexible", "10:00", "18:30", 20, 120);
+            ShiftDefinition s3 = makeShift(hq, "Evening Rotational", "Rotational", "14:00", "22:30", 15, 120);
+            shiftRepository.saveAll(List.of(s1, s2, s3));
+
+            if (hq != null && rosterRepository.count() == 0) {
+                List<Employee> emps = employeeRepository.findAll();
+                LocalDate today = LocalDate.now();
+                if (!emps.isEmpty()) {
+                    ShiftRoster r1 = new ShiftRoster();
+                    r1.setOffice(hq);
+                    r1.setEmployee(emps.get(0));
+                    r1.setShift(s1);
+                    r1.setRosterDate(today);
+                    r1.setCoverageStatus("Confirmed");
+                    r1.setNotes("Primary morning lead coverage");
+                    rosterRepository.save(r1);
+                }
+                if (emps.size() > 1) {
+                    ShiftRoster r2 = new ShiftRoster();
+                    r2.setOffice(hq);
+                    r2.setEmployee(emps.get(1));
+                    r2.setShift(s2);
+                    r2.setRosterDate(today);
+                    r2.setCoverageStatus("Scheduled");
+                    r2.setNotes("HR & Ops floor coverage");
+                    rosterRepository.save(r2);
+                }
+            }
+        }
+
+        if (notificationRepository.count() == 0) {
+            AppNotification n1 = new AppNotification();
+            n1.setOffice(hq);
+            n1.setTitle("Workspace Calendar Active");
+            n1.setMessage("Organization working days, grace-period rules, and holiday calendar are synced.");
+            n1.setCategory("SYSTEM");
+            AppNotification n2 = new AppNotification();
+            n2.setOffice(hq);
+            n2.setTitle("Monthly Reports Available");
+            n2.setMessage("Punctuality and Leave Utilization PDF/CSV reports are ready.");
+            n2.setCategory("REPORT");
+            notificationRepository.saveAll(List.of(n1, n2));
+        }
+
+        if (backupRepository.count() == 0) {
+            systemBackupService.createBackup("SCHEDULED", "oms-init");
+        }
     }
 
     @Transactional
@@ -139,6 +234,28 @@ public class DataSeeder {
         rec.setCheckOutTime(now.minus(16, ChronoUnit.HOURS));
         rec.setStatus("On Time");
         attendanceRepository.save(rec);
+    }
+
+    private Holiday makeHoliday(Office office, LocalDate date, String name, String type, String desc) {
+        Holiday h = new Holiday();
+        h.setOffice(office);
+        h.setHolidayDate(date);
+        h.setName(name);
+        h.setHolidayType(type);
+        h.setDescription(desc);
+        return h;
+    }
+
+    private ShiftDefinition makeShift(Office office, String name, String type, String start, String end, int grace, int halfDay) {
+        ShiftDefinition s = new ShiftDefinition();
+        s.setOffice(office);
+        s.setName(name);
+        s.setShiftType(type);
+        s.setStartTime(start);
+        s.setEndTime(end);
+        s.setGracePeriodMinutes(grace);
+        s.setHalfDayThresholdMinutes(halfDay);
+        return s;
     }
 
     private Office makeOffice(String id, String name, String code, String location, String manager,

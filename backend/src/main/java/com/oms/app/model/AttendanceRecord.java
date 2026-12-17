@@ -38,6 +38,15 @@ public class AttendanceRecord {
     @Column(length = 255)
     private String notes;
 
+    @Column(name = "late_minutes", nullable = false)
+    private int lateMinutes = 0;
+
+    @Column(name = "sync_source", length = 20, nullable = false)
+    private String syncSource = "ONLINE";
+
+    @Column(name = "client_punch_id", length = 100)
+    private String clientPunchId;
+
     @PrePersist
     public void prePersist() {
         if (this.id == null || this.id.isBlank()) {
@@ -71,4 +80,13 @@ public class AttendanceRecord {
 
     public String getNotes() { return notes; }
     public void setNotes(String notes) { this.notes = notes; }
+
+    public int getLateMinutes() { return lateMinutes; }
+    public void setLateMinutes(int lateMinutes) { this.lateMinutes = lateMinutes; }
+
+    public String getSyncSource() { return syncSource; }
+    public void setSyncSource(String syncSource) { this.syncSource = syncSource; }
+
+    public String getClientPunchId() { return clientPunchId; }
+    public void setClientPunchId(String clientPunchId) { this.clientPunchId = clientPunchId; }
 }

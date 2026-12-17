@@ -42,18 +42,18 @@ class _NormalLoginScreenState extends State<NormalLoginScreen> {
     if (!_formKey.currentState!.validate()) return;
 
     setState(() => _isLoading = true);
-    await Future<void>.delayed(const Duration(milliseconds: 350));
-    if (!mounted) return;
 
-    final ok = context.read<AuthProvider>().loginNormalUser(
-          username: _usernameController.text,
-          password: _passwordController.text,
-        );
+    final auth = context.read<AuthProvider>();
+    final ok = await auth.loginNormalUser(
+      username: _usernameController.text,
+      password: _passwordController.text,
+    );
+    if (!mounted) return;
 
     setState(() => _isLoading = false);
     if (!ok) {
       setState(() {
-        _errorText =
+        _errorText = auth.lastError ??
             'Invalid credentials. Try "${AppConstants.demoNormalUsername}" and "${AppConstants.demoNormalPassword}".';
       });
       return;

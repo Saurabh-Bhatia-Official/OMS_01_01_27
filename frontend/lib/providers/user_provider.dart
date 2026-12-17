@@ -1,24 +1,30 @@
 import 'package:flutter/foundation.dart';
-import 'package:oms_frontend/data/mock_data.dart';
+import 'package:oms_frontend/core/services/api_client.dart';
 import 'package:oms_frontend/models/user_model.dart';
 
-/// Manages Super Admin user directory, filtering, and dynamic user counts.
+/// Manages Super Admin user directory, filtering, and CRUD via backend APIs.
 class UserProvider extends ChangeNotifier {
-  List<UserModel> _users = MockData.initialUsers();
+  final ApiClient _api;
+
+  UserProvider(this._api);
+
+  List<UserModel> _users = [];
   String _searchQuery = '';
   String _roleFilter = 'All';
   String _statusFilter = 'All';
-
-  // Offset so initial Total Users matches reference image (235 + 10 = 245)
-  static const int _baseAdditionalUsers = 235;
+  int _totalElements = 0;
+  bool _isLoading = false;
+  String? _lastError;
 
   List<UserModel> get users => List.unmodifiable(_users);
   String get searchQuery => _searchQuery;
   String get roleFilter => _roleFilter;
   String get statusFilter => _statusFilter;
+  bool get isLoading => _isLoading;
+  String? get lastError => _lastError;
 
-  /// Dynamically updates from 245 when users are added or deleted.
-  int get totalUsersCount => _baseAdditionalUsers + _users.length;
+  int get totalUsersCount =>
+      _totalElements > _users.length ? _totalElements : _users.length;
 
   List<UserModel> get filteredUsers {
     final q = _searchQuery.trim().toLowerCase();
@@ -57,24 +63,98 @@ class UserProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  void addUser(UserModel user) {
-    _users = [user, ..._users];
+  Future<void> loadUsers() async {
+    _isLoading = true;
+    _lastError = null;
     notifyListeners();
+
+    try {
+      final data =
+          await _api.get('/api/users', queryParams: {'page': 0, 'size': 100});
+      if (data is Map<String, dynamic>) {
+        _users = (data['items'] as List? ?? [])
+            .whereType<Map<String, dynamic>>()
+            .map(UserModel.fromJson)
+            .toList();
+        _totalElements =
+            (data['totalElements'] as num?)?.toInt() ?? _users.length;
+      }
+    } on ApiException catch (e) {
+      _lastError = e.message;
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
   }
 
-  void updateUser(UserModel updated) {
-    _users = _users.map((u) => u.id == updated.id ? updated : u).toList();
-    notifyListeners();
+  Future<UserModel?> addUser(UserModel user, {String? password}) async {
+    _lastError = null;
+    try {
+      final data = await _api.post('/api/users',
+          body: user.toRequestJson(password: password)) as Map<String, dynamic>;
+      final created = UserModel.fromJson(data);
+      _users = [created, ..._users];
+      _totalElements++;
+      notifyListeners();
+      return created;
+    } on ApiException catch (e) {
+      _lastError = e.message;
+      notifyListeners();
+      return null;
+    }
   }
 
-  void deleteUser(String id) {
-    _users = _users.where((u) => u.id != id).toList();
-    notifyListeners();
+  Future<UserModel?> updateUser(UserModel updated, {String? password}) async {
+    _lastError = null;
+    try {
+      final data = await _api.put('/api/users/${updated.id}',
+              body: updated.toRequestJson(password: password))
+          as Map<String, dynamic>;
+      final saved = UserModel.fromJson(data);
+      _users = _users.map((u) => u.id == saved.id ? saved : u).toList();
+      notifyListeners();
+      return saved;
+    } on ApiException catch (e) {
+      _lastError = e.message;
+      notifyListeners();
+      return null;
+    }
   }
 
-  void resetMockData() {
-    _users = MockData.initialUsers();
-    clearFilters();
-    notifyListeners();
+  Future<bool> deleteUser(String id) async {
+    _lastError = null;
+    try {
+      await _api.delete('/api/users/$id');
+      _users = _users.where((u) => u.id != id).toList();
+      if (_totalElements > 0) _totalElements--;
+      notifyListeners();
+      return true;
+    } on ApiException catch (e) {
+      _lastError = e.message;
+      notifyListeners();
+      return false;
+    }
+  }
+
+  Future<UserModel?> uploadUserAvatar(
+      String id, List<int> bytes, String filename) async {
+    _lastError = null;
+    try {
+      final data = await _api.multipart(
+        'POST',
+        '/api/users/$id/avatar',
+        fieldName: 'file',
+        bytes: bytes,
+        filename: filename,
+      ) as Map<String, dynamic>;
+      final saved = UserModel.fromJson(data);
+      _users = _users.map((u) => u.id == saved.id ? saved : u).toList();
+      notifyListeners();
+      return saved;
+    } on ApiException catch (e) {
+      _lastError = e.message;
+      notifyListeners();
+      return null;
+    }
   }
 }

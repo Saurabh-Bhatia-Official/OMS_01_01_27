@@ -1,31 +1,53 @@
-import 'dart:math';
 import 'package:flutter/foundation.dart';
-import 'package:oms_frontend/core/constants/app_constants.dart';
-import 'package:oms_frontend/data/mock_data.dart';
+import 'package:oms_frontend/core/services/api_client.dart';
 import 'package:oms_frontend/models/activity_model.dart';
 import 'package:oms_frontend/models/office_model.dart';
+import 'package:oms_frontend/models/office_ops_models.dart';
 
-/// Manages office records, active office selection, and Super Admin overview state.
+/// Manages office records, active office selection, and Super Admin overview via backend APIs.
 class OfficeProvider extends ChangeNotifier {
-  List<OfficeModel> _offices = MockData.initialOffices();
-  List<ActivityModel> _activities = MockData.initialSuperAdminActivities();
+  final ApiClient _api;
+
+  OfficeProvider(this._api);
+
+  List<OfficeModel> _offices = [];
+  List<OfficeModel> _selectableOffices = [];
+  List<ActivityModel> _activities = [];
   OfficeModel? _selectedOffice;
   String _searchQuery = '';
   String _statusFilter = 'All';
 
+  int _dashboardTotalOffices = 0;
+  int _dashboardTotalUsers = 0;
+  int _dashboardTotalEmployees = 0;
+  int _dashboardTotalRecords = 0;
+  String _systemUptimeLabel = '99.2%';
+  bool _isLoading = false;
+  String? _lastError;
+
   List<OfficeModel> get offices => List.unmodifiable(_offices);
+  List<OfficeModel> get selectableOffices =>
+      List.unmodifiable(_selectableOffices.isNotEmpty
+          ? _selectableOffices
+          : _offices.where((o) => o.status == 'Active').toList());
   List<ActivityModel> get activities => List.unmodifiable(_activities);
   OfficeModel? get selectedOffice => _selectedOffice;
   String get searchQuery => _searchQuery;
   String get statusFilter => _statusFilter;
+  bool get isLoading => _isLoading;
+  String? get lastError => _lastError;
 
-  /// Initial 12 offices; updates dynamically when offices are added or deleted.
-  int get totalOfficesCount => _offices.length;
+  int get totalOfficesCount =>
+      _offices.isNotEmpty ? _offices.length : _dashboardTotalOffices;
 
-  /// Base 1208 records + offices + users (starts at 1,230 with 12 offices & 10 users).
-  int totalRecordsCount(int userCount) => 1208 + _offices.length + userCount;
+  int get dashboardTotalUsers => _dashboardTotalUsers;
+  int get dashboardTotalEmployees => _dashboardTotalEmployees;
 
-  String get systemUptimeLabel => '98%';
+  int totalRecordsCount(int userCount) => _dashboardTotalRecords > 0
+      ? _dashboardTotalRecords
+      : (_offices.length + userCount + _dashboardTotalEmployees);
+
+  String get systemUptimeLabel => _systemUptimeLabel;
 
   List<OfficeModel> get filteredOffices {
     final q = _searchQuery.trim().toLowerCase();
@@ -62,112 +84,247 @@ class OfficeProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  bool verifyOfficeCode(String rawCode) {
-    final clean = rawCode.replaceAll(RegExp(r'[\s\-]'), '');
-    if (clean.length != 12) return false;
-    final matchesKnown = _offices.any((o) => o.code == clean) ||
-        AppConstants.validDemoOfficeCodes.contains(clean);
-    if (matchesKnown) {
-      final found = _offices.where((o) => o.code == clean).firstOrNull;
-      if (found != null) {
-        _selectedOffice = found;
+  Future<void> loadDashboardAndOffices() async {
+    _isLoading = true;
+    _lastError = null;
+    notifyListeners();
+
+    try {
+      final results = await Future.wait([
+        _api.get('/api/dashboard/super-admin'),
+        _api.get('/api/offices', queryParams: {'page': 0, 'size': 100}),
+      ]);
+
+      if (results[0] is Map<String, dynamic>) {
+        final summary =
+            SuperAdminDashboardModel.fromJson(results[0] as Map<String, dynamic>);
+        _dashboardTotalOffices = summary.totalOffices;
+        _dashboardTotalUsers = summary.totalUsers;
+        _dashboardTotalEmployees = summary.totalEmployees;
+        _dashboardTotalRecords = summary.totalRecords;
+        _systemUptimeLabel = summary.systemUptime;
+        _activities = summary.recentActivities;
       }
-      logActivity(
-        title: 'Office linked with 12-digit code',
-        subtitle: 'Verified code ${clean.substring(0, 4)}-****-${clean.substring(8)}',
-        actor: 'Onboarding Flow',
-        category: ActivityCategory.office,
-      );
-      return true;
+
+      if (results[1] is Map<String, dynamic>) {
+        final items = (results[1]['items'] as List? ?? [])
+            .whereType<Map<String, dynamic>>()
+            .map(OfficeModel.fromJson)
+            .toList();
+        _offices = items;
+        if (_selectedOffice != null) {
+          _selectedOffice =
+              items.where((o) => o.id == _selectedOffice!.id).firstOrNull ??
+                  _selectedOffice;
+        }
+      }
+    } on ApiException catch (e) {
+      _lastError = e.message;
+    } finally {
+      _isLoading = false;
+      notifyListeners();
     }
-    // Allow any valid 12-digit demo code for smooth frontend demonstration
-    logActivity(
-      title: 'Workspace verified with 12-digit code',
-      subtitle: 'Demo organization code $clean accepted',
-      actor: 'Onboarding Flow',
-      category: ActivityCategory.office,
-    );
-    return true;
   }
 
-  OfficeModel createOfficeFromSetup({
+  Future<void> loadOffices() async {
+    _isLoading = true;
+    _lastError = null;
+    notifyListeners();
+
+    try {
+      final data =
+          await _api.get('/api/offices', queryParams: {'page': 0, 'size': 100});
+      if (data is Map<String, dynamic>) {
+        _offices = (data['items'] as List? ?? [])
+            .whereType<Map<String, dynamic>>()
+            .map(OfficeModel.fromJson)
+            .toList();
+      }
+    } on ApiException catch (e) {
+      _lastError = e.message;
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> loadSelectableOffices() async {
+    _isLoading = true;
+    _lastError = null;
+    notifyListeners();
+
+    try {
+      final data = await _api.get('/api/offices/selectable');
+      if (data is List) {
+        _selectableOffices = data
+            .whereType<Map<String, dynamic>>()
+            .map(OfficeModel.fromJson)
+            .toList();
+        if (_offices.isEmpty) {
+          _offices = List.of(_selectableOffices);
+        }
+      }
+    } on ApiException catch (e) {
+      _lastError = e.message;
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> refreshActivities() async {
+    try {
+      final data = await _api.get('/api/activities', queryParams: {
+        'scope': 'SUPER_ADMIN',
+        'page': 0,
+        'size': 20,
+      });
+      if (data is Map<String, dynamic>) {
+        _activities = (data['items'] as List? ?? [])
+            .whereType<Map<String, dynamic>>()
+            .map(ActivityModel.fromJson)
+            .toList();
+        notifyListeners();
+      }
+    } catch (_) {}
+  }
+
+  Future<bool> verifyOfficeCode(String rawCode) async {
+    final clean = rawCode.replaceAll(RegExp(r'[\s\-]'), '');
+    if (clean.length != 12) {
+      _lastError = 'Code must be exactly 12 numeric digits.';
+      notifyListeners();
+      return false;
+    }
+    _lastError = null;
+    try {
+      final data = await _api.post('/api/auth/verify-office-code', body: {
+        'code': clean,
+      }) as Map<String, dynamic>;
+      if (data['office'] is Map<String, dynamic>) {
+        final office = OfficeModel.fromJson(data['office'] as Map<String, dynamic>);
+        _selectedOffice = office;
+      }
+      notifyListeners();
+      return data['verified'] == true;
+    } on ApiException catch (e) {
+      _lastError = e.message;
+      notifyListeners();
+      return false;
+    }
+  }
+
+  Future<OfficeModel?> createOfficeFromSetup({
     required String name,
     required String location,
     required String managerName,
     required String email,
     required String phone,
     String type = 'Branch',
-  }) {
-    final generatedCode = _generate12DigitCode();
-    final newOffice = OfficeModel(
-      id: 'off-${DateTime.now().millisecondsSinceEpoch}',
-      name: name.trim(),
-      code: generatedCode,
-      location: location.trim(),
-      managerName: managerName.trim(),
-      email: email.trim(),
-      phone: phone.trim(),
-      userCount: 1,
-      employeeCount: 1,
-      status: 'Active',
-      type: type,
-      createdAt: DateTime.now(),
-    );
-    _offices = [newOffice, ..._offices];
-    _selectedOffice = newOffice;
-    logActivity(
-      title: 'New office account created',
-      subtitle: '${newOffice.name} (${newOffice.location})',
-      actor: managerName.trim(),
-      category: ActivityCategory.office,
-    );
-    notifyListeners();
-    return newOffice;
-  }
-
-  void addOffice(OfficeModel office) {
-    _offices = [office, ..._offices];
-    logActivity(
-      title: 'Office added',
-      subtitle: '${office.name} • ${office.location}',
-      actor: 'Super Admin',
-      category: ActivityCategory.office,
-    );
-    notifyListeners();
-  }
-
-  void updateOffice(OfficeModel updated) {
-    _offices = _offices.map((o) => o.id == updated.id ? updated : o).toList();
-    if (_selectedOffice?.id == updated.id) {
-      _selectedOffice = updated;
+  }) async {
+    _lastError = null;
+    try {
+      final data = await _api.post('/api/auth/create-office-account', body: {
+        'name': name.trim(),
+        'location': location.trim(),
+        'managerName': managerName.trim(),
+        'email': email.trim(),
+        'phone': phone.trim(),
+        'type': type,
+      }) as Map<String, dynamic>;
+      final created = OfficeModel.fromJson(data);
+      _offices = [created, ..._offices];
+      _selectedOffice = created;
+      notifyListeners();
+      return created;
+    } on ApiException catch (e) {
+      _lastError = e.message;
+      notifyListeners();
+      return null;
     }
-    logActivity(
-      title: 'Office details updated',
-      subtitle: '${updated.name} (${updated.status})',
-      actor: 'Super Admin',
-      category: ActivityCategory.office,
-    );
-    notifyListeners();
   }
 
-  void deleteOffice(String id) {
-    final removed = _offices.where((o) => o.id == id).firstOrNull;
-    _offices = _offices.where((o) => o.id != id).toList();
-    if (_selectedOffice?.id == id) {
-      _selectedOffice = _offices.firstOrNull;
+  Future<OfficeModel?> addOffice(OfficeModel office) async {
+    _lastError = null;
+    try {
+      final data = await _api.post('/api/offices', body: office.toRequestJson())
+          as Map<String, dynamic>;
+      final created = OfficeModel.fromJson(data);
+      _offices = [created, ..._offices];
+      notifyListeners();
+      await refreshActivities();
+      return created;
+    } on ApiException catch (e) {
+      _lastError = e.message;
+      notifyListeners();
+      return null;
     }
-    if (removed != null) {
-      logActivity(
-        title: 'Office removed',
-        subtitle: '${removed.name} was deleted from the directory',
-        actor: 'Super Admin',
-        category: ActivityCategory.office,
-      );
-    }
-    notifyListeners();
   }
 
-  void logActivity({
+  Future<OfficeModel?> updateOffice(OfficeModel updated) async {
+    _lastError = null;
+    try {
+      final data = await _api.put('/api/offices/${updated.id}',
+          body: updated.toRequestJson()) as Map<String, dynamic>;
+      final saved = OfficeModel.fromJson(data);
+      _offices = _offices.map((o) => o.id == saved.id ? saved : o).toList();
+      if (_selectedOffice?.id == saved.id) {
+        _selectedOffice = saved;
+      }
+      notifyListeners();
+      await refreshActivities();
+      return saved;
+    } on ApiException catch (e) {
+      _lastError = e.message;
+      notifyListeners();
+      return null;
+    }
+  }
+
+  Future<bool> deleteOffice(String id) async {
+    _lastError = null;
+    try {
+      await _api.delete('/api/offices/$id');
+      _offices = _offices.where((o) => o.id != id).toList();
+      if (_selectedOffice?.id == id) {
+        _selectedOffice = _offices.firstOrNull;
+      }
+      notifyListeners();
+      await refreshActivities();
+      return true;
+    } on ApiException catch (e) {
+      _lastError = e.message;
+      notifyListeners();
+      return false;
+    }
+  }
+
+  Future<OfficeModel?> uploadOfficeLogo(
+      String id, List<int> bytes, String filename) async {
+    _lastError = null;
+    try {
+      final data = await _api.multipart(
+        'POST',
+        '/api/offices/$id/logo',
+        fieldName: 'file',
+        bytes: bytes,
+        filename: filename,
+      ) as Map<String, dynamic>;
+      final saved = OfficeModel.fromJson(data);
+      _offices = _offices.map((o) => o.id == saved.id ? saved : o).toList();
+      if (_selectedOffice?.id == saved.id) {
+        _selectedOffice = saved;
+      }
+      notifyListeners();
+      return saved;
+    } on ApiException catch (e) {
+      _lastError = e.message;
+      notifyListeners();
+      return null;
+    }
+  }
+
+  void logLocalActivity({
     required String title,
     required String subtitle,
     required String actor,
@@ -183,23 +340,5 @@ class OfficeProvider extends ChangeNotifier {
     );
     _activities = [entry, ..._activities];
     notifyListeners();
-  }
-
-  void resetMockData() {
-    _offices = MockData.initialOffices();
-    _activities = MockData.initialSuperAdminActivities();
-    _selectedOffice = null;
-    clearFilters();
-    notifyListeners();
-  }
-
-  String _generate12DigitCode() {
-    final rng = Random();
-    final buffer = StringBuffer();
-    buffer.write(rng.nextInt(9) + 1); // non-zero leading digit
-    for (int i = 1; i < 12; i++) {
-      buffer.write(rng.nextInt(10));
-    }
-    return buffer.toString();
   }
 }

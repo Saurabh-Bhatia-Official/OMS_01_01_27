@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:oms_frontend/core/constants/app_colors.dart';
+import 'package:oms_frontend/core/utils/file_pick_helper.dart';
 import 'package:oms_frontend/core/utils/formatters.dart';
 import 'package:oms_frontend/core/utils/responsive.dart';
-import 'package:oms_frontend/models/activity_model.dart';
 import 'package:oms_frontend/models/user_model.dart';
 import 'package:oms_frontend/providers/office_provider.dart';
 import 'package:oms_frontend/providers/user_provider.dart';
@@ -23,6 +23,16 @@ class _UsersScreenState extends State<UsersScreen> {
   final _searchController = TextEditingController();
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        context.read<UserProvider>().loadUsers();
+      }
+    });
+  }
+
+  @override
   void dispose() {
     _searchController.dispose();
     super.dispose();
@@ -36,37 +46,58 @@ class _UsersScreenState extends State<UsersScreen> {
       context: context,
       builder: (_) => UserFormDialog(
         existingUser: existing,
-        onSave: (user) {
+        onSave: (user) async {
           if (existing == null) {
-            userProvider.addUser(user);
-            officeProvider.logActivity(
-              title: 'User account created',
-              subtitle: '${user.fullName} (${user.role}) • ${user.officeName}',
-              actor: 'Super Admin',
-              category: ActivityCategory.user,
-            );
+            final created = await userProvider.addUser(user);
+            if (!mounted) return;
+            await officeProvider.refreshActivities();
+            if (!mounted) return;
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
-                content: Text('User "${user.fullName}" added'),
-                backgroundColor: AppColors.successGreen,
+                content: Text(created != null
+                    ? 'User "${created.fullName}" added to Neon DB'
+                    : (userProvider.lastError ?? 'Failed to add user')),
+                backgroundColor: created != null
+                    ? AppColors.successGreen
+                    : AppColors.dangerRed,
               ),
             );
           } else {
-            userProvider.updateUser(user);
-            officeProvider.logActivity(
-              title: 'User account updated',
-              subtitle: '${user.fullName} (${user.role} • ${user.status})',
-              actor: 'Super Admin',
-              category: ActivityCategory.user,
-            );
+            final updated = await userProvider.updateUser(user);
+            if (!mounted) return;
+            await officeProvider.refreshActivities();
+            if (!mounted) return;
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
-                content: Text('User "${user.fullName}" updated'),
-                backgroundColor: AppColors.primaryBlue,
+                content: Text(updated != null
+                    ? 'User "${updated.fullName}" updated'
+                    : (userProvider.lastError ?? 'Failed to update user')),
+                backgroundColor: updated != null
+                    ? AppColors.primaryBlue
+                    : AppColors.dangerRed,
               ),
             );
           }
         },
+      ),
+    );
+  }
+
+  Future<void> _uploadAvatar(UserModel user) async {
+    final picked = await pickSingleFilePayload(isImage: true);
+    if (picked == null || !mounted) return;
+
+    final provider = context.read<UserProvider>();
+    final updated =
+        await provider.uploadUserAvatar(user.id, picked.bytes, picked.name);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(updated != null
+            ? 'Avatar uploaded to Cloudinary for "${user.fullName}"'
+            : (provider.lastError ?? 'Cloudinary avatar upload failed')),
+        backgroundColor:
+            updated != null ? AppColors.successGreen : AppColors.dangerRed,
       ),
     );
   }
@@ -80,16 +111,19 @@ class _UsersScreenState extends State<UsersScreen> {
     );
     if (!confirmed || !mounted) return;
 
-    context.read<UserProvider>().deleteUser(user.id);
-    context.read<OfficeProvider>().logActivity(
-          title: 'User removed',
-          subtitle: '${user.fullName} removed from directory',
-          actor: 'Super Admin',
-          category: ActivityCategory.user,
-        );
+    final userProvider = context.read<UserProvider>();
+    final officeProvider = context.read<OfficeProvider>();
+    final ok = await userProvider.deleteUser(user.id);
+    if (!mounted) return;
+    if (ok) {
+      await officeProvider.refreshActivities();
+    }
+    if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('User "${user.fullName}" deleted'),
+        content: Text(ok
+            ? 'User "${user.fullName}" deleted'
+            : (userProvider.lastError ?? 'Failed to delete user')),
         backgroundColor: AppColors.dangerRed,
       ),
     );
@@ -363,6 +397,19 @@ class _UsersScreenState extends State<UsersScreen> {
                         Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
+                            IconButton(
+                              tooltip: 'Upload avatar (Cloudinary)',
+                              icon: Icon(
+                                user.avatarUrl != null
+                                    ? Icons.account_circle_rounded
+                                    : Icons.add_a_photo_outlined,
+                                color: user.avatarUrl != null
+                                    ? AppColors.successGreen
+                                    : AppColors.textSecondary,
+                                size: 20,
+                              ),
+                              onPressed: () => _uploadAvatar(user),
+                            ),
                             IconButton(
                               tooltip: 'Edit user',
                               icon: const Icon(Icons.edit_outlined,

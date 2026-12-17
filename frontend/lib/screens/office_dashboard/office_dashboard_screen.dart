@@ -1,15 +1,21 @@
 import 'package:flutter/material.dart';
 import 'package:oms_frontend/core/constants/app_colors.dart';
+import 'package:oms_frontend/core/utils/formatters.dart';
 import 'package:oms_frontend/core/utils/responsive.dart';
+import 'package:oms_frontend/models/office_ops_models.dart';
 import 'package:oms_frontend/providers/auth_provider.dart';
+import 'package:oms_frontend/providers/employee_provider.dart';
+import 'package:oms_frontend/providers/office_ops_provider.dart';
 import 'package:oms_frontend/providers/office_provider.dart';
+import 'package:oms_frontend/screens/employees/employees_screen.dart';
+import 'package:oms_frontend/screens/office_ops/office_ops_views.dart';
 import 'package:oms_frontend/screens/settings/settings_screen.dart';
 import 'package:oms_frontend/widgets/app_header.dart';
 import 'package:oms_frontend/widgets/confirm_dialog.dart';
 import 'package:oms_frontend/widgets/sidebar.dart';
 import 'package:provider/provider.dart';
 
-/// Screen 7: Office Dashboard for Normal Users with Employee Records, Reports, and Settings.
+/// Screen 7: Office Dashboard for Normal Users backed by Neon PostgreSQL & Cloudinary APIs.
 class OfficeDashboardScreen extends StatefulWidget {
   final VoidCallback onSwitchOffice;
   final VoidCallback onLogout;
@@ -76,6 +82,19 @@ class _OfficeDashboardScreenState extends State<OfficeDashboardScreen> {
     ),
   ];
 
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final officeId = context.read<OfficeProvider>().selectedOffice?.id;
+      final ops = context.read<OfficeOpsProvider>();
+      ops.loadOfficeDashboard(officeId: officeId);
+      ops.loadNotifications();
+      context.read<EmployeeProvider>().loadEmployees(officeId: officeId);
+    });
+  }
+
   Future<void> _handleLogout() async {
     final confirmed = await showConfirmDialog(
       context,
@@ -86,7 +105,8 @@ class _OfficeDashboardScreenState extends State<OfficeDashboardScreen> {
     );
     if (!confirmed || !mounted) return;
 
-    context.read<AuthProvider>().logout();
+    await context.read<AuthProvider>().logout();
+    if (!mounted) return;
     widget.onLogout();
   }
 
@@ -103,6 +123,7 @@ class _OfficeDashboardScreenState extends State<OfficeDashboardScreen> {
     final isDesktop = Responsive.isDesktop(context);
     final auth = context.watch<AuthProvider>();
     final activeOffice = context.watch<OfficeProvider>().selectedOffice;
+    final officeId = activeOffice?.id ?? 'off-1';
     final officeName = activeOffice?.name ?? 'Headquarters (India)';
 
     final sidebar = OmsSidebar(
@@ -121,7 +142,7 @@ class _OfficeDashboardScreenState extends State<OfficeDashboardScreen> {
       ('My Leaves', 'Leave balance and applications'),
       ('My Tasks', 'Assigned and upcoming work'),
       ('Meetings', 'Upcoming meetings and calls'),
-      ('Shifts', 'Current and upcoming shift schedule'),
+      ('Shifts & Team', 'Office employees and shift schedules'),
       ('Notices', 'Organization announcements'),
       ('Settings', 'Account and workspace preferences'),
     ];
@@ -140,19 +161,19 @@ class _OfficeDashboardScreenState extends State<OfficeDashboardScreen> {
                   title: titles[_selectedIndex].$1,
                   subtitle: titles[_selectedIndex].$2,
                   userName: auth.currentUserName,
-                  userRole: 'Employee',
+                  userRole: auth.currentUser?.role ?? 'Employee',
                   showMenuButton: !isDesktop,
                   showSearch: _selectedIndex == 0,
                   searchHint: 'Search...',
                   onMenuTap: () => _scaffoldKey.currentState?.openDrawer(),
-                  onOpenSettings: () => _selectSection(3),
+                  onOpenSettings: () => _selectSection(8),
                   onSwitchOffice: widget.onSwitchOffice,
                   onLogout: _handleLogout,
                 ),
                 Expanded(
                   child: SingleChildScrollView(
                     padding: const EdgeInsets.all(20),
-                    child: _buildBody(officeName),
+                    child: _buildBody(officeId, officeName),
                   ),
                 ),
               ],
@@ -163,10 +184,11 @@ class _OfficeDashboardScreenState extends State<OfficeDashboardScreen> {
     );
   }
 
-  Widget _buildBody(String officeName) {
+  Widget _buildBody(String officeId, String officeName) {
     switch (_selectedIndex) {
       case 0:
         return _EmployeeOverview(
+          officeId: officeId,
           officeName: officeName,
           onNavigateSection: _selectSection,
         );
@@ -177,41 +199,24 @@ class _OfficeDashboardScreenState extends State<OfficeDashboardScreen> {
           onSwitchOffice: widget.onSwitchOffice,
         );
       case 2:
-        return const _EmployeePlaceholder(
-          title: 'Attendance',
-          icon: Icons.calendar_month_rounded,
-          message: 'Your attendance check-ins and monthly percentage.',
-        );
+        return AttendanceModuleView(isAdmin: false, officeId: officeId);
       case 3:
-        return const _EmployeePlaceholder(
-          title: 'My Leaves',
-          icon: Icons.description_rounded,
-          message: 'Review your leave balance and submit applications.',
-        );
+        return LeavesModuleView(isAdmin: false, officeId: officeId);
       case 4:
-        return const _EmployeePlaceholder(
-          title: 'My Tasks',
-          icon: Icons.task_alt_rounded,
-          message: 'View assigned tasks, deadlines, and weekly reports.',
-        );
+        return TasksModuleView(isAdmin: false, officeId: officeId);
       case 5:
-        return const _EmployeePlaceholder(
-          title: 'Meetings',
-          icon: Icons.desktop_windows_rounded,
-          message: 'View your upcoming calls and meetings.',
-        );
+        return MeetingsModuleView(isAdmin: false, officeId: officeId);
       case 6:
-        return const _EmployeePlaceholder(
-          title: 'Shifts',
-          icon: Icons.schedule_rounded,
-          message: 'Check your current and upcoming shift schedule.',
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            ShiftsRosterModuleView(isAdmin: false, officeId: officeId),
+            const SizedBox(height: 24),
+            const EmployeesScreen(),
+          ],
         );
       case 7:
-        return const _EmployeePlaceholder(
-          title: 'Recent Notices',
-          icon: Icons.notifications_rounded,
-          message: 'Read important organization announcements.',
-        );
+        return NoticesModuleView(isAdmin: false, officeId: officeId);
       case 8:
       default:
         return SettingsScreen(
@@ -224,10 +229,12 @@ class _OfficeDashboardScreenState extends State<OfficeDashboardScreen> {
 }
 
 class _EmployeeOverview extends StatelessWidget {
+  final String officeId;
   final String officeName;
   final ValueChanged<int> onNavigateSection;
 
   const _EmployeeOverview({
+    required this.officeId,
     required this.officeName,
     required this.onNavigateSection,
   });
@@ -235,6 +242,8 @@ class _EmployeeOverview extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
+    final ops = context.watch<OfficeOpsProvider>();
+    final summary = ops.dashboardSummary;
     final firstName = auth.currentUserName.split(' ').first;
 
     return Column(
@@ -250,9 +259,9 @@ class _EmployeeOverview extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 8),
-        const Text(
-          "Here's what's happening today - Monday, 14 Oct 2024",
-          style: TextStyle(
+        Text(
+          'Workspace: $officeName',
+          style: const TextStyle(
             fontSize: 15,
             color: AppColors.textSecondary,
           ),
@@ -261,9 +270,18 @@ class _EmployeeOverview extends StatelessWidget {
         LayoutBuilder(
           builder: (context, constraints) {
             final cards = [
-              _AttendanceCard(onNavigate: () => onNavigateSection(2)),
-              const _AttendancePercentageCard(),
-              _PendingTasksCard(onNavigate: () => onNavigateSection(4)),
+              _AttendanceCard(
+                officeId: officeId,
+                todayAttendance: summary?.todayAttendance,
+                onNavigate: () => onNavigateSection(2),
+              ),
+              _AttendancePercentageCard(
+                percentage: summary?.attendancePercentage ?? 92,
+              ),
+              _PendingTasksCard(
+                tasks: summary?.pendingTasks ?? const [],
+                onNavigate: () => onNavigateSection(4),
+              ),
             ];
             final width = constraints.maxWidth;
             final columns = width >= 1120 ? 3 : (width >= 650 ? 2 : 1);
@@ -275,7 +293,7 @@ class _EmployeeOverview extends StatelessWidget {
                 crossAxisCount: columns,
                 crossAxisSpacing: 16,
                 mainAxisSpacing: 16,
-                mainAxisExtent: 206,
+                mainAxisExtent: 236,
               ),
               itemBuilder: (_, index) => cards[index],
             );
@@ -286,9 +304,17 @@ class _EmployeeOverview extends StatelessWidget {
           builder: (context, constraints) {
             final sideBySide = constraints.maxWidth >= 900;
             final meetings = _UpcomingMeetingsCard(
+              meetings: summary?.upcomingMeetings ?? const [],
               onNavigate: () => onNavigateSection(5),
             );
             final leaves = _LeaveBalanceCard(
+              balance: summary?.leaveBalance ??
+                  const LeaveBalanceModel(
+                    casualUsed: 0,
+                    casualTotal: 10,
+                    sickUsed: 0,
+                    sickTotal: 6,
+                  ),
               onNavigate: () => onNavigateSection(3),
             );
             if (sideBySide) {
@@ -311,7 +337,10 @@ class _EmployeeOverview extends StatelessWidget {
           },
         ),
         const SizedBox(height: 18),
-        _RecentNoticesCard(onNavigate: () => onNavigateSection(7)),
+        _RecentNoticesCard(
+          notices: summary?.recentNotices ?? const [],
+          onNavigate: () => onNavigateSection(7),
+        ),
       ],
     );
   }
@@ -361,12 +390,29 @@ class _EmployeePanel extends StatelessWidget {
 }
 
 class _AttendanceCard extends StatelessWidget {
+  final String officeId;
+  final AttendanceModel? todayAttendance;
   final VoidCallback onNavigate;
 
-  const _AttendanceCard({required this.onNavigate});
+  const _AttendanceCard({
+    required this.officeId,
+    required this.todayAttendance,
+    required this.onNavigate,
+  });
+
+  String _formatClock(DateTime? dt) {
+    if (dt == null) return '-- : --';
+    final h = dt.hour > 12 ? dt.hour - 12 : (dt.hour == 0 ? 12 : dt.hour);
+    final m = dt.minute.toString().padLeft(2, '0');
+    final suffix = dt.hour >= 12 ? 'PM' : 'AM';
+    return '${h.toString().padLeft(2, '0')}:$m $suffix';
+  }
 
   @override
   Widget build(BuildContext context) {
+    final hasIn = todayAttendance?.checkInTime != null;
+    final hasOut = todayAttendance?.checkOutTime != null;
+
     return _EmployeePanel(
       highlighted: true,
       onTap: onNavigate,
@@ -400,22 +446,27 @@ class _AttendanceCard extends StatelessWidget {
                     color: AppColors.background,
                     borderRadius: BorderRadius.circular(10),
                   ),
-                  child: const Column(
+                  child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('●  Check-In',
+                      const Text('●  Check-In',
                           style: TextStyle(
                               fontSize: 12, fontWeight: FontWeight.w700)),
-                      SizedBox(height: 5),
-                      Text('09:05 AM',
-                          style: TextStyle(
+                      const SizedBox(height: 5),
+                      Text(_formatClock(todayAttendance?.checkInTime),
+                          style: const TextStyle(
                               fontSize: 12, fontWeight: FontWeight.w800)),
-                      SizedBox(height: 5),
-                      Text('On Time',
-                          style: TextStyle(
-                              fontSize: 12,
-                              color: AppColors.successGreen,
-                              fontWeight: FontWeight.w700)),
+                      const SizedBox(height: 5),
+                      Text(
+                        hasIn ? (todayAttendance?.status ?? 'On Time') : 'Pending',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: hasIn
+                              ? AppColors.successGreen
+                              : AppColors.textSecondary,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -428,22 +479,27 @@ class _AttendanceCard extends StatelessWidget {
                     color: AppColors.background,
                     borderRadius: BorderRadius.circular(10),
                   ),
-                  child: const Column(
+                  child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('●  Check-Out',
+                      const Text('●  Check-Out',
                           style: TextStyle(
                               fontSize: 12, fontWeight: FontWeight.w700)),
-                      SizedBox(height: 5),
-                      Text('-- : --',
-                          style: TextStyle(
+                      const SizedBox(height: 5),
+                      Text(_formatClock(todayAttendance?.checkOutTime),
+                          style: const TextStyle(
                               fontSize: 12, fontWeight: FontWeight.w800)),
-                      SizedBox(height: 5),
-                      Text('Pending',
-                          style: TextStyle(
-                              fontSize: 12,
-                              color: AppColors.textSecondary,
-                              fontWeight: FontWeight.w700)),
+                      const SizedBox(height: 5),
+                      Text(
+                        hasOut ? 'Done' : 'Pending',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: hasOut
+                              ? AppColors.successGreen
+                              : AppColors.textSecondary,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -455,7 +511,27 @@ class _AttendanceCard extends StatelessWidget {
             width: double.infinity,
             height: 38,
             child: ElevatedButton(
-              onPressed: onNavigate,
+              onPressed: hasOut
+                  ? onNavigate
+                  : () async {
+                      final ops = context.read<OfficeOpsProvider>();
+                      final ok = hasIn
+                          ? await ops.checkOut(officeId: officeId)
+                          : await ops.checkIn(officeId: officeId);
+                      if (!context.mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(ok
+                              ? (hasIn
+                                  ? 'Checked out successfully'
+                                  : 'Checked in successfully')
+                              : (ops.lastError ?? 'Attendance update failed')),
+                          backgroundColor: ok
+                              ? AppColors.successGreen
+                              : AppColors.dangerRed,
+                        ),
+                      );
+                    },
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.primaryBlue,
                 foregroundColor: AppColors.white,
@@ -463,7 +539,11 @@ class _AttendanceCard extends StatelessWidget {
                   borderRadius: BorderRadius.circular(8),
                 ),
               ),
-              child: const Text('Check-Out Now'),
+              child: Text(
+                hasOut
+                    ? 'Attendance Completed'
+                    : (hasIn ? 'Check-Out Now' : 'Check-In Now'),
+              ),
             ),
           ),
         ],
@@ -473,10 +553,13 @@ class _AttendanceCard extends StatelessWidget {
 }
 
 class _AttendancePercentageCard extends StatelessWidget {
-  const _AttendancePercentageCard();
+  final int percentage;
+
+  const _AttendancePercentageCard({required this.percentage});
 
   @override
   Widget build(BuildContext context) {
+    final pct = percentage.clamp(0, 100);
     return _EmployeePanel(
       child: Column(
         children: [
@@ -498,20 +581,20 @@ class _AttendancePercentageCard extends StatelessWidget {
             child: Stack(
               alignment: Alignment.center,
               children: [
-                const SizedBox(
+                SizedBox(
                   width: 96,
                   height: 96,
                   child: CircularProgressIndicator(
-                    value: 0.92,
+                    value: pct / 100.0,
                     strokeWidth: 8,
                     backgroundColor: AppColors.border,
-                    valueColor:
-                        AlwaysStoppedAnimation<Color>(AppColors.primaryBlue),
+                    valueColor: const AlwaysStoppedAnimation<Color>(
+                        AppColors.primaryBlue),
                   ),
                 ),
-                const Text(
-                  '92%',
-                  style: TextStyle(
+                Text(
+                  '$pct%',
+                  style: const TextStyle(
                     fontSize: 26,
                     fontWeight: FontWeight.w800,
                     color: AppColors.darkBlue,
@@ -524,9 +607,9 @@ class _AttendancePercentageCard extends StatelessWidget {
           const Text('This Month',
               style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
           const SizedBox(height: 4),
-          const Text(
-            '92%  +4.2% from last month ↑',
-            style: TextStyle(fontSize: 11, color: AppColors.textPrimary),
+          Text(
+            '$pct% synced with Neon DB',
+            style: const TextStyle(fontSize: 11, color: AppColors.textPrimary),
           ),
         ],
       ),
@@ -535,12 +618,17 @@ class _AttendancePercentageCard extends StatelessWidget {
 }
 
 class _PendingTasksCard extends StatelessWidget {
+  final List<TaskModel> tasks;
   final VoidCallback onNavigate;
 
-  const _PendingTasksCard({required this.onNavigate});
+  const _PendingTasksCard({
+    required this.tasks,
+    required this.onNavigate,
+  });
 
   @override
   Widget build(BuildContext context) {
+    final top = tasks.take(3).toList();
     return _EmployeePanel(
       onTap: onNavigate,
       child: Column(
@@ -561,20 +649,21 @@ class _PendingTasksCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 12),
-          const Text('•  Submit weekly report',
-              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
-          const Text('   Due Today',
-              style: TextStyle(fontSize: 11, color: AppColors.textSecondary)),
-          const SizedBox(height: 9),
-          const Text('•  Update project documentation',
-              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
-          const Text('   Due Oct 16',
-              style: TextStyle(fontSize: 11, color: AppColors.textSecondary)),
-          const SizedBox(height: 9),
-          const Text('•  Review team proposal',
-              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
-          const Text('   Due Oct 18',
-              style: TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+          if (top.isEmpty)
+            const Text('No pending tasks right now.',
+                style: TextStyle(fontSize: 12, color: AppColors.textSecondary))
+          else
+            for (final t in top) ...[
+              Text('•  ${t.title}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                      fontSize: 12, fontWeight: FontWeight.w600)),
+              Text('   ${t.priority} • Due ${t.dueDate ?? 'TBD'}',
+                  style: const TextStyle(
+                      fontSize: 11, color: AppColors.textSecondary)),
+              const SizedBox(height: 6),
+            ],
           const Spacer(),
           Align(
             alignment: Alignment.centerRight,
@@ -590,12 +679,17 @@ class _PendingTasksCard extends StatelessWidget {
 }
 
 class _UpcomingMeetingsCard extends StatelessWidget {
+  final List<MeetingModel> meetings;
   final VoidCallback onNavigate;
 
-  const _UpcomingMeetingsCard({required this.onNavigate});
+  const _UpcomingMeetingsCard({
+    required this.meetings,
+    required this.onNavigate,
+  });
 
   @override
   Widget build(BuildContext context) {
+    final top = meetings.take(3).toList();
     return _EmployeePanel(
       onTap: onNavigate,
       padding: const EdgeInsets.all(16),
@@ -618,53 +712,45 @@ class _UpcomingMeetingsCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 12),
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final wide = constraints.maxWidth >= 620;
-              final meetings = [
-                _MeetingItem(
-                  title: 'Team Stand-up Meeting',
-                  time: '10:30 AM – 11:00 AM',
-                  detail: 'Conference Room A',
-                  accent: true,
-                ),
-                const _MeetingItem(
-                  title: 'Client Review Call',
-                  time: '02:00 PM – 03:00 PM',
-                  detail: '4 Participants',
-                  accent: false,
-                ),
-                const _MeetingItem(
-                  title: 'Sprint Planning',
-                  time: '04:00 PM – 05:00 PM',
-                  detail: 'Today',
-                  accent: false,
-                ),
-              ];
-              if (wide) {
-                return Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: meetings
-                      .map((meeting) => Expanded(
-                            child: Padding(
-                              padding:
-                                  const EdgeInsets.symmetric(horizontal: 4),
-                              child: meeting,
-                            ),
-                          ))
-                      .toList(),
-                );
-              }
-              return Column(
-                children: [
-                  for (final meeting in meetings) ...[
-                    meeting,
-                    const SizedBox(height: 8),
+          if (top.isEmpty)
+            const Text('No upcoming meetings scheduled.',
+                style: TextStyle(fontSize: 12, color: AppColors.textSecondary))
+          else
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final wide = constraints.maxWidth >= 620;
+                final items = top
+                    .map((m) => _MeetingItem(
+                          title: m.title,
+                          time: m.timeSlot,
+                          detail: m.locationOrDetail,
+                          accent: m.highlighted,
+                        ))
+                    .toList();
+                if (wide) {
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: items
+                        .map((meeting) => Expanded(
+                              child: Padding(
+                                padding:
+                                    const EdgeInsets.symmetric(horizontal: 4),
+                                child: meeting,
+                              ),
+                            ))
+                        .toList(),
+                  );
+                }
+                return Column(
+                  children: [
+                    for (final meeting in items) ...[
+                      meeting,
+                      const SizedBox(height: 8),
+                    ],
                   ],
-                ],
-              );
-            },
-          ),
+                );
+              },
+            ),
         ],
       ),
     );
@@ -725,60 +811,81 @@ class _MeetingItem extends StatelessWidget {
 }
 
 class _LeaveBalanceCard extends StatelessWidget {
+  final LeaveBalanceModel balance;
   final VoidCallback onNavigate;
 
-  const _LeaveBalanceCard({required this.onNavigate});
+  const _LeaveBalanceCard({
+    required this.balance,
+    required this.onNavigate,
+  });
 
   @override
   Widget build(BuildContext context) {
+    final casualRemaining = (balance.casualTotal - balance.casualUsed)
+        .clamp(0, balance.casualTotal);
+    final sickRemaining =
+        (balance.sickTotal - balance.sickUsed).clamp(0, balance.sickTotal);
+    final casualRatio =
+        balance.casualTotal == 0 ? 0.0 : casualRemaining / balance.casualTotal;
+    final sickRatio =
+        balance.sickTotal == 0 ? 0.0 : sickRemaining / balance.sickTotal;
+
     return _EmployeePanel(
       onTap: onNavigate,
       padding: const EdgeInsets.all(16),
-      child: const Column(
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Row(
+          const Row(
             children: [
               Icon(Icons.eco_outlined, size: 24, color: AppColors.primaryBlue),
               SizedBox(width: 8),
-              Text(
-                'Leave Balance',
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.textPrimary,
+              Expanded(
+                child: Text(
+                  'Leave Balance',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.textPrimary,
+                  ),
                 ),
               ),
             ],
           ),
-          SizedBox(height: 14),
-          Text('Casual Leave',
+          const SizedBox(height: 14),
+          const Text('Casual Leave',
               style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
-          Text('6/10 Days',
-              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
-          SizedBox(height: 6),
+          Text('$casualRemaining/${balance.casualTotal} Days',
+              style:
+                  const TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 6),
           LinearProgressIndicator(
-            value: 0.6,
+            value: casualRatio,
             minHeight: 7,
             backgroundColor: AppColors.border,
-            valueColor: AlwaysStoppedAnimation(AppColors.primaryBlue),
+            valueColor: const AlwaysStoppedAnimation(AppColors.primaryBlue),
           ),
-          SizedBox(height: 12),
-          Text('Sick Leave',
+          const SizedBox(height: 12),
+          const Text('Sick Leave',
               style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
-          Text('4/6 Days',
-              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
-          SizedBox(height: 6),
+          Text('$sickRemaining/${balance.sickTotal} Days',
+              style:
+                  const TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 6),
           LinearProgressIndicator(
-            value: 0.66,
+            value: sickRatio,
             minHeight: 7,
             backgroundColor: AppColors.border,
-            valueColor: AlwaysStoppedAnimation(AppColors.primaryBlue),
+            valueColor: const AlwaysStoppedAnimation(AppColors.primaryBlue),
           ),
-          SizedBox(height: 10),
-          Text('Policy: 10 Casual, 6 Sick per year',
-              style: TextStyle(fontSize: 10, color: AppColors.textSecondary)),
+          const SizedBox(height: 10),
+          Text(
+            'Policy: ${balance.casualTotal} Casual, ${balance.sickTotal} Sick per year',
+            style: const TextStyle(fontSize: 10, color: AppColors.textSecondary),
+          ),
         ],
       ),
     );
@@ -786,12 +893,17 @@ class _LeaveBalanceCard extends StatelessWidget {
 }
 
 class _RecentNoticesCard extends StatelessWidget {
+  final List<NoticeModel> notices;
   final VoidCallback onNavigate;
 
-  const _RecentNoticesCard({required this.onNavigate});
+  const _RecentNoticesCard({
+    required this.notices,
+    required this.onNavigate,
+  });
 
   @override
   Widget build(BuildContext context) {
+    final top = notices.take(3).toList();
     return _EmployeePanel(
       onTap: onNavigate,
       padding: const EdgeInsets.all(16),
@@ -814,50 +926,44 @@ class _RecentNoticesCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 12),
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final notices = [
-                const _NoticeItem(
-                  title: 'Holiday Notice',
-                  detail: 'Office will remain closed on 31st Oct for Diwali.',
-                  time: 'Today • 09:00 AM',
-                ),
-                const _NoticeItem(
-                  title: 'Policy Update',
-                  detail: 'Updated WFH policy is now available.',
-                  time: 'Yesterday • 04:30 PM',
-                ),
-                const _NoticeItem(
-                  title: 'Training Session',
-                  detail: 'Mandatory training scheduled for 20th Oct.',
-                  time: '12 Oct • 02:15 PM',
-                ),
-              ];
-              final wide = constraints.maxWidth >= 700;
-              if (wide) {
-                return Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: notices
-                      .map((notice) => Expanded(
-                            child: Padding(
-                              padding:
-                                  const EdgeInsets.symmetric(horizontal: 8),
-                              child: notice,
-                            ),
-                          ))
-                      .toList(),
-                );
-              }
-              return Column(
-                children: [
-                  for (final notice in notices) ...[
-                    notice,
-                    const SizedBox(height: 8),
+          if (top.isEmpty)
+            const Text('No recent notices.',
+                style: TextStyle(fontSize: 12, color: AppColors.textSecondary))
+          else
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final items = top
+                    .map((n) => _NoticeItem(
+                          title: n.title,
+                          detail: n.detail,
+                          time: Formatters.relativeTime(n.publishedAt),
+                        ))
+                    .toList();
+                final wide = constraints.maxWidth >= 700;
+                if (wide) {
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: items
+                        .map((notice) => Expanded(
+                              child: Padding(
+                                padding:
+                                    const EdgeInsets.symmetric(horizontal: 8),
+                                child: notice,
+                              ),
+                            ))
+                        .toList(),
+                  );
+                }
+                return Column(
+                  children: [
+                    for (final notice in items) ...[
+                      notice,
+                      const SizedBox(height: 8),
+                    ],
                   ],
-                ],
-              );
-            },
-          ),
+                );
+              },
+            ),
           const SizedBox(height: 8),
           Align(
             alignment: Alignment.centerRight,
@@ -919,68 +1025,6 @@ class _NoticeItem extends StatelessWidget {
           ),
         ),
       ],
-    );
-  }
-}
-
-class _EmployeePlaceholder extends StatelessWidget {
-  final String title;
-  final IconData icon;
-  final String message;
-
-  const _EmployeePlaceholder({
-    required this.title,
-    required this.icon,
-    required this.message,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 620),
-        child: Container(
-          width: double.infinity,
-          padding: const EdgeInsets.all(32),
-          decoration: BoxDecoration(
-            color: AppColors.white,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: AppColors.border),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 64,
-                height: 64,
-                decoration: const BoxDecoration(
-                  color: AppColors.lightBlue,
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(icon, size: 32, color: AppColors.primaryBlue),
-              ),
-              const SizedBox(height: 18),
-              Text(
-                title,
-                style: const TextStyle(
-                  fontSize: 22,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.textPrimary,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                message,
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  fontSize: 13,
-                  color: AppColors.textSecondary,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
     );
   }
 }

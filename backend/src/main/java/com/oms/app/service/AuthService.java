@@ -180,6 +180,38 @@ public class AuthService {
         );
     }
 
+    @Transactional
+    public UserResponse updateProfile(String username, UpdateProfileRequest request) {
+        User user = userRepository.findByUsernameOrEmailIgnoreCase(username)
+                .orElseThrow(() -> new ResourceNotFoundException("Authenticated user not found."));
+        user.setFullName(request.fullName().trim());
+        user.setPhone(request.phone() != null ? request.phone().trim() : null);
+        user.setJobTitle(request.jobTitle() != null ? request.jobTitle().trim() : null);
+        user.setEmergencyContactName(request.emergencyContactName() != null ? request.emergencyContactName().trim() : null);
+        user.setEmergencyContactPhone(request.emergencyContactPhone() != null ? request.emergencyContactPhone().trim() : null);
+        return UserResponse.from(userRepository.save(user));
+    }
+
+    @Transactional
+    public void changePassword(String username, ChangePasswordRequest request) {
+        User user = userRepository.findByUsernameOrEmailIgnoreCase(username)
+                .orElseThrow(() -> new ResourceNotFoundException("Authenticated user not found."));
+        if (!passwordEncoder.matches(request.currentPassword(), user.getPasswordHash())) {
+            throw new BadRequestException("Current password is incorrect.");
+        }
+        user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
+        user.setPasswordUpdatedAt(Instant.now());
+        userRepository.save(user);
+        activityService.log(
+                "Password changed",
+                user.getFullName() + " updated account password",
+                user.getUsername(),
+                "user",
+                "SUPER_ADMIN",
+                user.getOffice()
+        );
+    }
+
     public String requestPasswordReset(ForgotPasswordRequest request) {
         return "If an account exists for " + request.email().trim()
                 + ", password reset instructions have been queued by your administrator.";

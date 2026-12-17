@@ -9,5 +9,7 @@ public interface OfficeTaskRepository extends JpaRepository<OfficeTask, String> 
 
     Page<OfficeTask> findByOfficeIdOrderByCreatedAtDesc(String officeId, Pageable pageable);
 
+    Page<OfficeTask> findAllByOrderByCreatedAtDesc(Pageable pageable);
+
     long countByOfficeIdAndStatusNot(String officeId, String status);
 }

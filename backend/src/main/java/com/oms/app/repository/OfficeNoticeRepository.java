@@ -11,4 +11,6 @@ public interface OfficeNoticeRepository extends JpaRepository<OfficeNotice, Stri
 
     @Query("SELECT n FROM OfficeNotice n WHERE n.office IS NULL OR n.office.id = :officeId ORDER BY n.publishedAt DESC")
     Page<OfficeNotice> findGlobalAndOfficeNotices(@Param("officeId") String officeId, Pageable pageable);
+
+    Page<OfficeNotice> findAllByOrderByPublishedAtDesc(Pageable pageable);
 }

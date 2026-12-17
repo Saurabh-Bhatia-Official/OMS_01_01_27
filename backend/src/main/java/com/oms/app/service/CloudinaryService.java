@@ -133,12 +133,29 @@ public class CloudinaryService {
 
     @Transactional(readOnly = true)
     public PagedResponse<MediaUploadResponse> listAll(String fileType, Pageable pageable) {
+        return listAll(fileType, "All", null, pageable);
+    }
+
+    @Transactional(readOnly = true)
+    public PagedResponse<MediaUploadResponse> listAll(String fileType, String folder, String search, Pageable pageable) {
+        boolean hasFilter = (folder != null && !folder.isBlank() && !"All".equalsIgnoreCase(folder))
+                || (search != null && !search.isBlank());
+        if (hasFilter) {
+            return PagedResponse.from(mediaFileRepository
+                    .searchMedia(fileType, folder, search, pageable)
+                    .map(MediaUploadResponse::from));
+        }
         if (fileType != null && !fileType.isBlank() && !"All".equalsIgnoreCase(fileType)) {
             return PagedResponse.from(mediaFileRepository
                     .findByFileTypeOrderByCreatedAtDesc(fileType.toUpperCase(Locale.ROOT), pageable)
                     .map(MediaUploadResponse::from));
         }
         return PagedResponse.from(mediaFileRepository.findAll(pageable).map(MediaUploadResponse::from));
+    }
+
+    @Transactional(readOnly = true)
+    public List<String> listFolders() {
+        return mediaFileRepository.findDistinctFolders();
     }
 
     @Transactional
@@ -206,9 +223,11 @@ public class CloudinaryService {
                 throw new ApiException(HttpStatus.BAD_GATEWAY, "Cloudinary returned an incomplete upload response.");
             }
             return result;
-        } catch (IOException ex) {
+        } catch (ApiException ex) {
+            throw ex;
+        } catch (Exception ex) {
             log.error("Cloudinary upload failed: {}", ex.getMessage());
-            throw new ApiException(HttpStatus.BAD_GATEWAY, "Failed to upload file to Cloudinary.");
+            throw new ApiException(HttpStatus.BAD_GATEWAY, "Cloudinary upload failed: " + ex.getMessage());
         }
     }
 
@@ -219,9 +238,9 @@ public class CloudinaryService {
                     "resource_type", resourceType != null ? resourceType : "image",
                     "invalidate", true
             ));
-        } catch (IOException ex) {
+        } catch (Exception ex) {
             log.error("Cloudinary deletion failed for {}: {}", publicId, ex.getMessage());
-            throw new ApiException(HttpStatus.BAD_GATEWAY, "Failed to delete file from Cloudinary.");
+            throw new ApiException(HttpStatus.BAD_GATEWAY, "Cloudinary deletion failed: " + ex.getMessage());
         }
     }
 

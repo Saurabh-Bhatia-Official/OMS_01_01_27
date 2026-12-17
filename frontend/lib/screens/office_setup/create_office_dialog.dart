@@ -51,13 +51,11 @@ class _CreateOfficeDialogState extends State<CreateOfficeDialog> {
     }
 
     setState(() => _isLoading = true);
-    await Future<void>.delayed(const Duration(milliseconds: 350));
-    if (!mounted) return;
 
     final officeProvider = context.read<OfficeProvider>();
     final authProvider = context.read<AuthProvider>();
 
-    final created = officeProvider.createOfficeFromSetup(
+    final created = await officeProvider.createOfficeFromSetup(
       name: _officeNameController.text,
       location: _locationController.text,
       managerName: _managerController.text,
@@ -65,9 +63,22 @@ class _CreateOfficeDialogState extends State<CreateOfficeDialog> {
       phone: _phoneController.text,
       type: _officeType,
     );
-    authProvider.setPendingCreatedOffice(created);
+    if (!mounted) return;
 
     setState(() => _isLoading = false);
+    if (created == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            officeProvider.lastError ?? 'Failed to create office account.',
+          ),
+          backgroundColor: AppColors.dangerRed,
+        ),
+      );
+      return;
+    }
+
+    authProvider.setPendingCreatedOffice(created);
     Navigator.of(context).pop();
     widget.onSuccess();
   }

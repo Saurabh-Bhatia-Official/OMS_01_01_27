@@ -27,6 +27,7 @@ class _UserFormDialogState extends State<UserFormDialog> {
   late final TextEditingController _nameController;
   late final TextEditingController _usernameController;
   late final TextEditingController _emailController;
+  late final TextEditingController _passwordController;
   late String _role;
   late String _officeName;
   late String _status;
@@ -40,6 +41,7 @@ class _UserFormDialogState extends State<UserFormDialog> {
     _nameController = TextEditingController(text: u?.fullName ?? '');
     _usernameController = TextEditingController(text: u?.username ?? '');
     _emailController = TextEditingController(text: u?.email ?? '');
+    _passwordController = TextEditingController();
     _role = u?.role ?? 'Staff';
     _officeName = u?.officeName ?? 'Headquarters (India)';
     _status = u?.status ?? 'Active';
@@ -50,18 +52,23 @@ class _UserFormDialogState extends State<UserFormDialog> {
     _nameController.dispose();
     _usernameController.dispose();
     _emailController.dispose();
+    _passwordController.dispose();
     super.dispose();
   }
 
   void _submit() {
     if (!_formKey.currentState!.validate()) return;
     final u = widget.existingUser;
+    final offices = context.read<OfficeProvider>().offices;
+    final matchedOffice =
+        offices.where((o) => o.name == _officeName).firstOrNull;
     final result = UserModel(
       id: u?.id ?? 'usr-${DateTime.now().millisecondsSinceEpoch}',
       fullName: _nameController.text.trim(),
       username: _usernameController.text.trim(),
       email: _emailController.text.trim(),
       role: _role,
+      officeId: matchedOffice?.id ?? u?.officeId,
       officeName: _officeName,
       status: _status,
       lastLogin: u?.lastLogin ?? DateTime.now(),

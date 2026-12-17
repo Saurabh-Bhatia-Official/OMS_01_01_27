@@ -6,10 +6,9 @@ spring:
     name: oms-backend
 
   datasource:
-    url: jdbc:postgresql://ep-purple-hat-bijfidwe-pooler.c-5.ap-southeast-1.aws.neon.tech/neondb?sslmode=require
-
-    username: neondb_owner
-    password: npg_JTkgZ9i8DWjK
+    url: ${NEON_DB_URL:jdbc:postgresql://ep-purple-hat-bijfidwe-pooler.c-5.ap-southeast-1.aws.neon.tech/neondb?sslmode=require&channelBinding=require}
+    username: ${NEON_DB_USERNAME:neondb_owner}
+    password: ${NEON_DB_PASSWORD:npg_JTkgZ9i8DWjK}
     driver-class-name: org.postgresql.Driver
     hikari:
       pool-name: OmsNeonHikariPool
@@ -35,6 +34,7 @@ spring:
   flyway:
     enabled: true
     baseline-on-migrate: true
+    ignore-migration-patterns: "*:missing"
     locations: classpath:db/migration
 
   servlet:
@@ -45,14 +45,14 @@ spring:
 
 app:
   cors:
-    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:3000,http://localhost:8080,http://localhost:5173,http://127.0.0.1:*}
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:*,http://127.0.0.1:*}
   jwt:
     secret: ${JWT_SECRET:oms-dev-fallback-secret-change-in-production-min-32-chars}
     expiration-ms: ${JWT_EXPIRATION_MS:86400000}
   cloudinary:
-    cloud-name: your_cloud_name
-    api-key:  your_api_key
-    api-secret:  your_api_secret
+    cloud-name: ${CLOUDINARY_CLOUD_NAME:dltpal1gr}
+    api-key: ${CLOUDINARY_API_KEY:115526155836989}
+    api-secret: ${CLOUDINARY_API_SECRET:Vk_DcpSOHssE3wUbjLT_5iu0Rcs}
     max-image-size-bytes: 5242880
     max-document-size-bytes: 10485760
 

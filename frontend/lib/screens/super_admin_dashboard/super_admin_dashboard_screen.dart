@@ -3,9 +3,11 @@ import 'package:oms_frontend/core/constants/app_colors.dart';
 import 'package:oms_frontend/core/utils/formatters.dart';
 import 'package:oms_frontend/core/utils/responsive.dart';
 import 'package:oms_frontend/providers/auth_provider.dart';
+import 'package:oms_frontend/providers/office_ops_provider.dart';
 import 'package:oms_frontend/providers/office_provider.dart';
 import 'package:oms_frontend/providers/user_provider.dart';
 import 'package:oms_frontend/screens/employees/employees_screen.dart';
+import 'package:oms_frontend/screens/office_ops/office_ops_views.dart';
 import 'package:oms_frontend/screens/offices/offices_screen.dart';
 import 'package:oms_frontend/screens/reports/reports_screen.dart';
 import 'package:oms_frontend/screens/settings/settings_screen.dart';
@@ -31,6 +33,17 @@ class SuperAdminDashboardScreen extends StatefulWidget {
 class _SuperAdminDashboardScreenState extends State<SuperAdminDashboardScreen> {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   int _selectedIndex = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      context.read<OfficeProvider>().loadDashboardAndOffices();
+      context.read<UserProvider>().loadUsers();
+      context.read<OfficeOpsProvider>().loadNotifications();
+    });
+  }
 
   static const List<SidebarItem> _navItems = [
     SidebarItem(
@@ -186,6 +199,8 @@ class _SuperAdminDashboardScreenState extends State<SuperAdminDashboardScreen> {
   }
 
   Widget _buildBody() {
+    final activeOfficeId =
+        context.watch<OfficeProvider>().selectedOffice?.id ?? 'off-1';
     switch (_selectedIndex) {
       case 0:
         return _SuperAdminOverview(
@@ -202,46 +217,23 @@ class _SuperAdminDashboardScreenState extends State<SuperAdminDashboardScreen> {
       case 5:
         return const EmployeesScreen();
       case 6:
-        return const _ModulePage(
-          title: 'Attendance Management',
-          icon: Icons.calendar_month_outlined,
-          description:
-              'Monitor employee attendance, daily check-ins, absences, and attendance trends.',
-        );
+        return const AttendanceModuleView(isAdmin: true);
       case 7:
-        return const _ModulePage(
-          title: 'Document Management',
-          icon: Icons.folder_copy_outlined,
-          description:
-              'Organize, upload, categorize, and manage office documents centrally.',
-        );
+        return const DocumentsModuleView();
       case 8:
-        return const _ModulePage(
-          title: 'Notice & Announcement',
-          icon: Icons.campaign_outlined,
-          description:
-              'Create and publish organization-wide notices and announcements.',
-        );
+        return const NoticesModuleView(isAdmin: true);
       case 9:
-        return const _ModulePage(
-          title: 'Leave Management',
-          icon: Icons.event_available_outlined,
-          description:
-              'Review leave requests, balances, approvals, and leave policies.',
-        );
+        return LeavesModuleView(isAdmin: true, officeId: activeOfficeId);
       case 10:
-        return const _ModulePage(
-          title: 'Task Management',
-          icon: Icons.fact_check_outlined,
-          description:
-              'Assign, track, prioritize, and complete office tasks and activities.',
-        );
+        return const TasksModuleView(isAdmin: true);
       case 11:
-        return const _ModulePage(
-          title: 'Meetings / Shifts',
-          icon: Icons.event_note_outlined,
-          description:
-              'Schedule meetings, manage shift rosters, and view upcoming assignments.',
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const MeetingsModuleView(isAdmin: true),
+            const SizedBox(height: 24),
+            const ShiftsRosterModuleView(isAdmin: true),
+          ],
         );
       default:
         return _SuperAdminOverview(
@@ -273,7 +265,11 @@ class _SuperAdminOverview extends StatelessWidget {
       ),
       DashboardCard(
         title: 'Total Users',
-        value: Formatters.numberWithCommas(userProvider.totalUsersCount),
+        value: Formatters.numberWithCommas(
+          userProvider.totalUsersCount > 0
+              ? userProvider.totalUsersCount
+              : officeProvider.dashboardTotalUsers,
+        ),
         icon: Icons.people_alt_rounded,
         accentColor: AppColors.darkBlue,
         trendLabel: '+4% mo',
@@ -350,394 +346,6 @@ class _SuperAdminOverview extends StatelessWidget {
       ],
     );
   }
-}
-
-class _ModuleHub extends StatelessWidget {
-  final ValueChanged<int> onNavigateSection;
-
-  const _ModuleHub({required this.onNavigateSection});
-
-  static const _modules = <_ModuleData>[
-    _ModuleData('Dashboard', Icons.insert_chart_outlined_rounded, 0),
-    _ModuleData('Employee\nRecords', Icons.badge_outlined, 5),
-    _ModuleData('Attendance\nManagement', Icons.calendar_month_outlined, 6),
-    _ModuleData('Document\nManagement', Icons.folder_copy_outlined, 7),
-    _ModuleData('Notice /\nAnnouncement', Icons.campaign_outlined, 8),
-    _ModuleData('Leave\nManagement', Icons.event_available_outlined, 9),
-    _ModuleData('Task\nManagement', Icons.fact_check_outlined, 10),
-    _ModuleData('Settings & Profile', Icons.manage_accounts_outlined, 4),
-    _ModuleData('Reports', Icons.description_outlined, 3),
-    _ModuleData('Meetings / Shifts', Icons.event_note_outlined, 11),
-  ];
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(22, 22, 22, 18),
-      decoration: BoxDecoration(
-        color: AppColors.white,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Column(
-        children: [
-          ShaderMask(
-            shaderCallback: (bounds) =>
-                AppColors.primaryGradient.createShader(bounds),
-            child: const Text(
-              'Office Management System - All Modules',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: AppColors.white,
-                fontSize: 27,
-                height: 1.15,
-                fontWeight: FontWeight.w800,
-                letterSpacing: -0.6,
-              ),
-            ),
-          ),
-          const SizedBox(height: 7),
-          const Text(
-            'Centralized Platform for Managing Office Operations & Administration',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              color: AppColors.textSecondary,
-              fontSize: 14,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-          const SizedBox(height: 18),
-          LayoutBuilder(
-            builder: (context, constraints) {
-              if (constraints.maxWidth < 760) {
-                return _buildMobileGrid(context);
-              }
-              return _buildDesktopHub(context, constraints.maxWidth);
-            },
-          ),
-          const SizedBox(height: 18),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
-            decoration: BoxDecoration(
-              color: AppColors.lightBlue,
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: const Text(
-              'Scalable - Secure - Role-Based Access - Real-Time Updates',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: AppColors.darkBlue,
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildMobileGrid(BuildContext context) {
-    final width = MediaQuery.sizeOf(context).width;
-    final columns = width < 520 ? 2 : 3;
-    return GridView.builder(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      itemCount: _modules.length,
-      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: columns,
-        crossAxisSpacing: 10,
-        mainAxisSpacing: 10,
-        mainAxisExtent: 86,
-      ),
-      itemBuilder: (context, index) => _ModuleCard(
-          module: _modules[index],
-          onTap: () => _openModule(context, _modules[index])),
-    );
-  }
-
-  Widget _buildDesktopHub(BuildContext context, double availableWidth) {
-    final columns = availableWidth >= 900 ? 3 : 2;
-    return GridView.builder(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      itemCount: _modules.length,
-      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: columns,
-        crossAxisSpacing: 12,
-        mainAxisSpacing: 12,
-        mainAxisExtent: 86,
-      ),
-      itemBuilder: (context, index) => _ModuleCard(
-        module: _modules[index],
-        onTap: () => _openModule(context, _modules[index]),
-      ),
-    );
-  }
-
-  void _openModule(BuildContext context, _ModuleData module) {
-    onNavigateSection(module.destination);
-  }
-}
-
-class _ModulePage extends StatelessWidget {
-  final String title;
-  final IconData icon;
-  final String description;
-
-  const _ModulePage({
-    required this.title,
-    required this.icon,
-    required this.description,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.all(24),
-          decoration: BoxDecoration(
-            gradient: AppColors.primaryGradient,
-            borderRadius: BorderRadius.circular(16),
-          ),
-          child: Row(
-            children: [
-              Container(
-                width: 58,
-                height: 58,
-                decoration: BoxDecoration(
-                  color: AppColors.white.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: Icon(icon, color: AppColors.white, size: 32),
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: const TextStyle(
-                        color: AppColors.white,
-                        fontSize: 21,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      description,
-                      style: TextStyle(
-                        color: AppColors.white.withValues(alpha: 0.82),
-                        fontSize: 13,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 18),
-        LayoutBuilder(
-          builder: (context, constraints) {
-            final columns = constraints.maxWidth >= 900
-                ? 3
-                : (constraints.maxWidth >= 560 ? 2 : 1);
-            return GridView.count(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              crossAxisCount: columns,
-              crossAxisSpacing: 14,
-              mainAxisSpacing: 14,
-              mainAxisExtent: 140,
-              children: [
-                _ModuleInfoCard(
-                  icon: Icons.list_alt_rounded,
-                  label: 'Overview',
-                  value: 'Active',
-                  color: AppColors.primaryBlue,
-                ),
-                _ModuleInfoCard(
-                  icon: Icons.pending_actions_rounded,
-                  label: 'Pending',
-                  value: '12',
-                  color: AppColors.warningAmber,
-                ),
-                _ModuleInfoCard(
-                  icon: Icons.check_circle_outline_rounded,
-                  label: 'Completed',
-                  value: '48',
-                  color: AppColors.successGreen,
-                ),
-              ],
-            );
-          },
-        ),
-      ],
-    );
-  }
-}
-
-class _ModuleInfoCard extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final String value;
-  final Color color;
-
-  const _ModuleInfoCard({
-    required this.icon,
-    required this.label,
-    required this.value,
-    required this.color,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: AppColors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(icon, color: color, size: 28),
-          const SizedBox(height: 10),
-          Text(
-            value,
-            style: const TextStyle(
-              color: AppColors.textPrimary,
-              fontSize: 22,
-              fontWeight: FontWeight.w800,
-            ),
-          ),
-          Text(
-            label,
-            style: const TextStyle(
-              color: AppColors.textSecondary,
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _ModuleData {
-  final String name;
-  final IconData icon;
-  final int destination;
-
-  const _ModuleData(this.name, this.icon, this.destination);
-}
-
-class _ModuleCard extends StatelessWidget {
-  final _ModuleData module;
-  final VoidCallback onTap;
-
-  const _ModuleCard({required this.module, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: AppColors.white,
-      borderRadius: BorderRadius.circular(14),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
-        child: Container(
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: const Color(0xFF6A93BC), width: 1.6),
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(
-                module.icon,
-                size: 34,
-                color: AppColors.darkBlue,
-              ),
-              const SizedBox(width: 10),
-              Flexible(
-                child: Text(
-                  module.name,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: AppColors.darkBlue,
-                    fontSize: 15,
-                    height: 1.05,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ModuleConnectorPainter extends CustomPainter {
-  final double cardWidth;
-  final double cardHeight;
-  final Rect centerRect;
-  final List<Offset> positions;
-
-  const _ModuleConnectorPainter({
-    required this.cardWidth,
-    required this.cardHeight,
-    required this.centerRect,
-    required this.positions,
-  });
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = const Color(0xFF2D5E90)
-      ..strokeWidth = 2
-      ..style = PaintingStyle.stroke;
-
-    for (final position in positions) {
-      final cardRect =
-          Rect.fromLTWH(position.dx, position.dy, cardWidth, cardHeight);
-      final cardCenter = cardRect.center;
-      final centerCenter = centerRect.center;
-      final start = _edgePoint(centerRect, cardCenter);
-      final end = _edgePoint(cardRect, centerCenter);
-      canvas.drawLine(start, end, paint);
-    }
-  }
-
-  Offset _edgePoint(Rect rect, Offset toward) {
-    final dx = toward.dx - rect.center.dx;
-    final dy = toward.dy - rect.center.dy;
-    if (dx.abs() > dy.abs()) {
-      return Offset(
-        rect.center.dx + (dx >= 0 ? rect.width / 2 : -rect.width / 2),
-        rect.center.dy,
-      );
-    }
-    return Offset(
-      rect.center.dx,
-      rect.center.dy + (dy >= 0 ? rect.height / 2 : -rect.height / 2),
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
 class _QuickAdminActions extends StatelessWidget {

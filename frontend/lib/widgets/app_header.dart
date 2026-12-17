@@ -1,8 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:oms_frontend/core/constants/app_colors.dart';
+import 'package:oms_frontend/core/utils/formatters.dart';
+import 'package:oms_frontend/models/office_ops_models.dart';
+import 'package:oms_frontend/providers/office_ops_provider.dart';
+import 'package:provider/provider.dart';
 
-/// Top application header with page title, notifications, and profile dropdown.
-class AppHeader extends StatelessWidget {
+/// Top application header with page title, global search, live notifications, and profile dropdown.
+class AppHeader extends StatefulWidget {
   final String title;
   final String? subtitle;
   final String userName;
@@ -26,13 +30,188 @@ class AppHeader extends StatelessWidget {
     required this.onOpenSettings,
     required this.onLogout,
     this.onSwitchOffice,
-    this.showSearch = false,
-    this.searchHint = 'Search...',
+    this.showSearch = true,
+    this.searchHint = 'Search employees, tasks, notices...',
   });
 
   @override
+  State<AppHeader> createState() => _AppHeaderState();
+}
+
+class _AppHeaderState extends State<AppHeader> {
+  final _searchCtrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _runGlobalSearch(String query) async {
+    final trimmed = query.trim();
+    if (trimmed.isEmpty) return;
+    final ops = context.read<OfficeOpsProvider>();
+    final hits = await ops.globalSearch(trimmed);
+    if (!mounted) return;
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Row(
+          children: [
+            const Icon(Icons.search_rounded, color: AppColors.primaryBlue),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Search: "$trimmed" (${hits.length})',
+                style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+              ),
+            ),
+          ],
+        ),
+        content: SizedBox(
+          width: 480,
+          height: 320,
+          child: hits.isEmpty
+              ? const Center(
+                  child: Text(
+                    'No matching offices, employees, tasks, meetings, notices, or documents.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: AppColors.textSecondary),
+                  ),
+                )
+              : ListView.separated(
+                  itemCount: hits.length,
+                  separatorBuilder: (_, __) => const Divider(height: 1),
+                  itemBuilder: (_, idx) {
+                    final h = hits[idx];
+                    return ListTile(
+                      leading: CircleAvatar(
+                        backgroundColor: AppColors.lightBlue,
+                        child: Text(
+                          h.entityType.substring(0, 1),
+                          style: const TextStyle(
+                            color: AppColors.primaryBlue,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      title: Text(h.title,
+                          style: const TextStyle(fontWeight: FontWeight.w700)),
+                      subtitle: Text('${h.entityType} • ${h.subtitle}',
+                          maxLines: 2, overflow: TextOverflow.ellipsis),
+                      trailing: Text(h.status,
+                          style: const TextStyle(
+                              fontSize: 11,
+                              color: AppColors.primaryBlue,
+                              fontWeight: FontWeight.w600)),
+                    );
+                  },
+                ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _openNotificationsDialog() {
+    final ops = context.read<OfficeOpsProvider>();
+    ops.loadNotifications();
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => Consumer<OfficeOpsProvider>(
+        builder: (_, liveOps, __) {
+          final items = liveOps.notifications;
+          return AlertDialog(
+            title: Row(
+              children: [
+                const Icon(Icons.notifications_active_outlined,
+                    color: AppColors.primaryBlue),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Notifications (${liveOps.unreadNotificationsCount} unread)',
+                    style: const TextStyle(
+                        fontSize: 17, fontWeight: FontWeight.w700),
+                  ),
+                ),
+                if (liveOps.unreadNotificationsCount > 0)
+                  TextButton(
+                    onPressed: () => liveOps.markAllNotificationsRead(),
+                    child: const Text('Mark all read'),
+                  ),
+              ],
+            ),
+            content: SizedBox(
+              width: 460,
+              height: 300,
+              child: items.isEmpty
+                  ? const Center(
+                      child: Text(
+                        'You are all caught up!',
+                        style: TextStyle(color: AppColors.textSecondary),
+                      ),
+                    )
+                  : ListView.separated(
+                      itemCount: items.length,
+                      separatorBuilder: (_, __) => const Divider(height: 1),
+                      itemBuilder: (_, idx) {
+                        final AppNotificationModel n = items[idx];
+                        return ListTile(
+                          tileColor: n.read
+                              ? null
+                              : AppColors.lightBlue.withValues(alpha: 0.35),
+                          leading: Icon(
+                            n.read
+                                ? Icons.notifications_none_rounded
+                                : Icons.notifications_active_rounded,
+                            color: n.read
+                                ? AppColors.textMuted
+                                : AppColors.primaryBlue,
+                          ),
+                          title: Text(
+                            n.title,
+                            style: TextStyle(
+                              fontWeight:
+                                  n.read ? FontWeight.w600 : FontWeight.w800,
+                              fontSize: 13.5,
+                            ),
+                          ),
+                          subtitle: Text(
+                            '${n.message}\n${Formatters.relativeTime(n.createdAt)}',
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                          isThreeLine: true,
+                          onTap: () {
+                            if (!n.read) {
+                              liveOps.markNotificationRead(n.id);
+                            }
+                          },
+                        );
+                      },
+                    ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Close'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final initials = _initials(userName);
+    final initials = _initials(widget.userName);
+    final unreadCount =
+        context.watch<OfficeOpsProvider>().unreadNotificationsCount;
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
@@ -44,9 +223,9 @@ class AppHeader extends StatelessWidget {
       ),
       child: Row(
         children: [
-          if (showMenuButton) ...[
+          if (widget.showMenuButton) ...[
             IconButton(
-              onPressed: onMenuTap,
+              onPressed: widget.onMenuTap,
               icon: const Icon(Icons.menu_rounded),
               tooltip: 'Open navigation menu',
             ),
@@ -57,7 +236,7 @@ class AppHeader extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  title,
+                  widget.title,
                   style: const TextStyle(
                     fontSize: 20,
                     fontWeight: FontWeight.w700,
@@ -66,9 +245,9 @@ class AppHeader extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
-                if (subtitle != null)
+                if (widget.subtitle != null)
                   Text(
-                    subtitle!,
+                    widget.subtitle!,
                     style: const TextStyle(
                       fontSize: 12.5,
                       color: AppColors.textSecondary,
@@ -79,21 +258,26 @@ class AppHeader extends StatelessWidget {
               ],
             ),
           ),
-          if (showSearch) ...[
+          if (widget.showSearch && !widget.showMenuButton) ...[
             SizedBox(
-              width: 220,
-              height: 42,
+              width: 240,
+              height: 40,
               child: TextField(
+                controller: _searchCtrl,
+                onSubmitted: _runGlobalSearch,
                 decoration: InputDecoration(
-                  hintText: searchHint,
+                  hintText: widget.searchHint,
                   hintStyle: const TextStyle(
-                    fontSize: 13,
+                    fontSize: 12.5,
                     color: AppColors.textMuted,
                   ),
-                  prefixIcon: const Icon(
-                    Icons.search_rounded,
-                    size: 21,
-                    color: AppColors.textPrimary,
+                  prefixIcon: IconButton(
+                    icon: const Icon(
+                      Icons.search_rounded,
+                      size: 20,
+                      color: AppColors.textPrimary,
+                    ),
+                    onPressed: () => _runGlobalSearch(_searchCtrl.text),
                   ),
                   filled: true,
                   fillColor: AppColors.background,
@@ -105,70 +289,37 @@ class AppHeader extends StatelessWidget {
                 ),
               ),
             ),
-            const SizedBox(width: 16),
+            const SizedBox(width: 12),
           ],
           IconButton(
             tooltip: 'Notifications',
-            onPressed: () {
-              showDialog<void>(
-                context: context,
-                builder: (ctx) => AlertDialog(
-                  title: const Row(
-                    children: [
-                      Icon(Icons.notifications_active_outlined,
-                          color: AppColors.primaryBlue),
-                      SizedBox(width: 10),
-                      Text('Notifications'),
-                    ],
-                  ),
-                  content: const Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        leading: Icon(Icons.check_circle,
-                            color: AppColors.successGreen),
-                        title: Text('System status healthy'),
-                        subtitle: Text('All services running at 98% uptime'),
-                      ),
-                      Divider(),
-                      ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        leading: Icon(Icons.description_outlined,
-                            color: AppColors.primaryBlue),
-                        title: Text('Monthly summary ready'),
-                        subtitle:
-                            Text('View latest workforce metrics in Reports'),
-                      ),
-                    ],
-                  ),
-                  actions: [
-                    TextButton(
-                      onPressed: () => Navigator.of(ctx).pop(),
-                      child: const Text('Close'),
-                    ),
-                  ],
-                ),
-              );
-            },
+            onPressed: _openNotificationsDialog,
             icon: Stack(
               clipBehavior: Clip.none,
               children: [
                 const Icon(Icons.notifications_outlined,
                     color: AppColors.textSecondary),
-                Positioned(
-                  right: -1,
-                  top: -1,
-                  child: Container(
-                    width: 8,
-                    height: 8,
-                    decoration: const BoxDecoration(
-                      color: AppColors.successGreen,
-                      shape: BoxShape.circle,
+                if (unreadCount > 0)
+                  Positioned(
+                    right: -5,
+                    top: -5,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 5, vertical: 1),
+                      decoration: BoxDecoration(
+                        color: AppColors.dangerRed,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Text(
+                        unreadCount > 9 ? '9+' : '$unreadCount',
+                        style: const TextStyle(
+                          color: AppColors.white,
+                          fontSize: 9.5,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
                     ),
                   ),
-                ),
               ],
             ),
           ),
@@ -181,11 +332,12 @@ class AppHeader extends StatelessWidget {
             ),
             onSelected: (value) {
               if (value == 'settings') {
-                onOpenSettings();
-              } else if (value == 'switch_office' && onSwitchOffice != null) {
-                onSwitchOffice!();
+                widget.onOpenSettings();
+              } else if (value == 'switch_office' &&
+                  widget.onSwitchOffice != null) {
+                widget.onSwitchOffice!();
               } else if (value == 'logout') {
-                onLogout();
+                widget.onLogout();
               }
             },
             itemBuilder: (context) => [
@@ -195,14 +347,14 @@ class AppHeader extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      userName,
+                      widget.userName,
                       style: const TextStyle(
                         fontWeight: FontWeight.w700,
                         color: AppColors.textPrimary,
                       ),
                     ),
                     Text(
-                      userRole,
+                      widget.userRole,
                       style: const TextStyle(
                         fontSize: 12,
                         color: AppColors.textSecondary,
@@ -212,7 +364,7 @@ class AppHeader extends StatelessWidget {
                 ),
               ),
               const PopupMenuDivider(),
-              if (onSwitchOffice != null)
+              if (widget.onSwitchOffice != null)
                 const PopupMenuItem<String>(
                   value: 'switch_office',
                   child: Row(
@@ -272,14 +424,14 @@ class AppHeader extends StatelessWidget {
                       ),
                     ),
                   ),
-                  if (!showMenuButton) ...[
+                  if (!widget.showMenuButton) ...[
                     const SizedBox(width: 8),
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          userName,
+                          widget.userName,
                           style: const TextStyle(
                             fontSize: 12.5,
                             fontWeight: FontWeight.w700,
@@ -287,7 +439,7 @@ class AppHeader extends StatelessWidget {
                           ),
                         ),
                         Text(
-                          userRole,
+                          widget.userRole,
                           style: const TextStyle(
                             fontSize: 10.5,
                             color: AppColors.textSecondary,

@@ -42,18 +42,18 @@ class _SuperAdminLoginScreenState extends State<SuperAdminLoginScreen> {
     if (!_formKey.currentState!.validate()) return;
 
     setState(() => _isLoading = true);
-    await Future<void>.delayed(const Duration(milliseconds: 350));
-    if (!mounted) return;
 
-    final ok = context.read<AuthProvider>().loginSuperAdmin(
-          username: _usernameController.text,
-          password: _passwordController.text,
-        );
+    final auth = context.read<AuthProvider>();
+    final ok = await auth.loginSuperAdmin(
+      username: _usernameController.text,
+      password: _passwordController.text,
+    );
+    if (!mounted) return;
 
     setState(() => _isLoading = false);
     if (!ok) {
       setState(() {
-        _errorText =
+        _errorText = auth.lastError ??
             'Invalid credentials. Try demo username "${AppConstants.demoSuperAdminUsername}" and password "${AppConstants.demoSuperAdminPassword}".';
       });
       return;
@@ -113,11 +113,18 @@ class _SuperAdminLoginScreenState extends State<SuperAdminLoginScreen> {
             child: const Text('Close'),
           ),
           ElevatedButton(
-            onPressed: () {
+            onPressed: () async {
+              final email = resetEmailController.text.trim();
+              final msg = await context
+                  .read<AuthProvider>()
+                  .requestPasswordReset(
+                      email.isEmpty ? 'admin@oms.com' : email);
+              if (!ctx.mounted) return;
               Navigator.of(ctx).pop();
+              if (!mounted) return;
               ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('Demo reset instructions sent locally.'),
+                SnackBar(
+                  content: Text(msg ?? 'Password reset instructions sent.'),
                   backgroundColor: AppColors.primaryBlue,
                 ),
               );

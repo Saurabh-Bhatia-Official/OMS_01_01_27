@@ -116,4 +116,26 @@ public final class AuthDtos {
             @Email(message = "Enter a valid email address")
             String email
     ) {}
+
+    public record UpdateProfileRequest(
+            @NotBlank(message = "Full name is required")
+            @Size(max = 150)
+            String fullName,
+            @Size(max = 40)
+            String phone,
+            @Size(max = 120)
+            String jobTitle,
+            @Size(max = 150)
+            String emergencyContactName,
+            @Size(max = 40)
+            String emergencyContactPhone
+    ) {}
+
+    public record ChangePasswordRequest(
+            @NotBlank(message = "Current password is required")
+            String currentPassword,
+            @NotBlank(message = "New password is required")
+            @Size(min = 6, max = 100, message = "New password must be at least 6 characters")
+            String newPassword
+    ) {}
 }

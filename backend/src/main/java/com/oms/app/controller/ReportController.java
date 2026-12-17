@@ -1,6 +1,8 @@
 package com.oms.app.controller;
 
 import com.oms.app.dto.ApiResponse;
+import com.oms.app.dto.ModuleDtos.LeaveUtilizationReportDto;
+import com.oms.app.dto.ModuleDtos.PunctualityReportDto;
 import com.oms.app.dto.ReportDtos.ReportsSummaryDto;
 import com.oms.app.dto.ReportDtos.SuperAdminDashboardDto;
 import com.oms.app.service.ReportService;
@@ -36,6 +38,22 @@ public class ReportController {
                 reportService.getReportsSummary(superAdmin, period, officeId)));
     }
 
+    @GetMapping("/reports/punctuality")
+    public ResponseEntity<ApiResponse<PunctualityReportDto>> getPunctualityReport(
+            @RequestParam(defaultValue = "This Month") String period,
+            @RequestParam(required = false) String officeId) {
+        return ResponseEntity.ok(ApiResponse.ok(
+                reportService.getPunctualityReport(period, officeId)));
+    }
+
+    @GetMapping("/reports/leave-utilization")
+    public ResponseEntity<ApiResponse<LeaveUtilizationReportDto>> getLeaveUtilizationReport(
+            @RequestParam(defaultValue = "This Month") String period,
+            @RequestParam(required = false) String officeId) {
+        return ResponseEntity.ok(ApiResponse.ok(
+                reportService.getLeaveUtilizationReport(period, officeId)));
+    }
+
     @GetMapping("/reports/export")
     public ResponseEntity<byte[]> exportCsvReport(
             @RequestParam(defaultValue = "OMS Operations Report") String title,
@@ -47,5 +65,20 @@ public class ReportController {
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"oms-report.csv\"")
                 .contentType(MediaType.parseMediaType("text/csv"))
                 .body(csv);
+    }
+
+    @GetMapping("/reports/export/pdf")
+    public ResponseEntity<byte[]> exportPdfReport(
+            @RequestParam(defaultValue = "OMS Operations Report") String title,
+            @RequestParam(defaultValue = "This Month") String period,
+            @RequestParam(defaultValue = "true") boolean superAdmin,
+            @RequestParam(required = false) String officeId,
+            Authentication authentication) {
+        String actor = authentication != null ? authentication.getName() : "system";
+        byte[] pdf = reportService.exportPdfReport(title, period, superAdmin, officeId, actor);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"oms-report.pdf\"")
+                .contentType(MediaType.APPLICATION_PDF)
+                .body(pdf);
     }
 }

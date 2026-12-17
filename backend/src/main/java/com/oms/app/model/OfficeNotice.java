@@ -28,6 +28,9 @@ public class OfficeNotice {
     @Column(name = "attachment_public_id", length = 255)
     private String attachmentPublicId;
 
+    @Column(length = 40, nullable = false)
+    private String category = "General";
+
     @Column(name = "published_at", nullable = false, updatable = false)
     private Instant publishedAt;
 
@@ -58,6 +61,9 @@ public class OfficeNotice {
 
     public String getAttachmentPublicId() { return attachmentPublicId; }
     public void setAttachmentPublicId(String attachmentPublicId) { this.attachmentPublicId = attachmentPublicId; }
+
+    public String getCategory() { return category; }
+    public void setCategory(String category) { this.category = category; }
 
     public Instant getPublishedAt() { return publishedAt; }
     public void setPublishedAt(Instant publishedAt) { this.publishedAt = publishedAt; }

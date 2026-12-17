@@ -55,6 +55,12 @@ public class Employee {
     @Column(name = "document_name", length = 255)
     private String documentName;
 
+    @Column(name = "reporting_manager_id", length = 64)
+    private String reportingManagerId;
+
+    @Column(name = "reporting_manager_name", length = 150)
+    private String reportingManagerName;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -122,6 +128,12 @@ public class Employee {
 
     public String getDocumentName() { return documentName; }
     public void setDocumentName(String documentName) { this.documentName = documentName; }
+
+    public String getReportingManagerId() { return reportingManagerId; }
+    public void setReportingManagerId(String reportingManagerId) { this.reportingManagerId = reportingManagerId; }
+
+    public String getReportingManagerName() { return reportingManagerName; }
+    public void setReportingManagerName(String reportingManagerName) { this.reportingManagerName = reportingManagerName; }
 
     public Instant getCreatedAt() { return createdAt; }
     public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:oms_frontend/core/constants/app_colors.dart';
+import 'package:oms_frontend/core/utils/file_pick_helper.dart';
 import 'package:oms_frontend/core/utils/responsive.dart';
 import 'package:oms_frontend/models/employee_model.dart';
 import 'package:oms_frontend/providers/employee_provider.dart';
@@ -21,6 +22,17 @@ class _EmployeesScreenState extends State<EmployeesScreen> {
   final _searchController = TextEditingController();
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        final officeId = context.read<OfficeProvider>().selectedOffice?.id;
+        context.read<EmployeeProvider>().loadEmployees(officeId: officeId);
+      }
+    });
+  }
+
+  @override
   void dispose() {
     _searchController.dispose();
     super.dispose();
@@ -36,25 +48,56 @@ class _EmployeesScreenState extends State<EmployeesScreen> {
       builder: (_) => EmployeeFormDialog(
         existingEmployee: existing,
         officeId: officeId,
-        onSave: (employee) {
+        onSave: (employee) async {
           if (existing == null) {
-            employeeProvider.addEmployee(employee);
+            final created = await employeeProvider.addEmployee(employee);
+            if (!mounted) return;
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
-                content: Text('Employee "${employee.fullName}" added'),
-                backgroundColor: AppColors.successGreen,
+                content: Text(created != null
+                    ? 'Employee "${created.fullName}" saved to Neon DB'
+                    : (employeeProvider.lastError ?? 'Failed to add employee')),
+                backgroundColor: created != null
+                    ? AppColors.successGreen
+                    : AppColors.dangerRed,
               ),
             );
           } else {
-            employeeProvider.updateEmployee(employee);
+            final updated = await employeeProvider.updateEmployee(employee);
+            if (!mounted) return;
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
-                content: Text('Employee "${employee.fullName}" updated'),
-                backgroundColor: AppColors.primaryBlue,
+                content: Text(updated != null
+                    ? 'Employee "${updated.fullName}" updated'
+                    : (employeeProvider.lastError ?? 'Failed to update employee')),
+                backgroundColor: updated != null
+                    ? AppColors.primaryBlue
+                    : AppColors.dangerRed,
               ),
             );
           }
         },
+      ),
+    );
+  }
+
+  Future<void> _uploadEmployeeAsset(EmployeeModel emp, bool isPhoto) async {
+    final picked = await pickSingleFilePayload(isImage: isPhoto);
+    if (picked == null || !mounted) return;
+
+    final provider = context.read<EmployeeProvider>();
+    final updated = isPhoto
+        ? await provider.uploadEmployeePhoto(emp.id, picked.bytes, picked.name)
+        : await provider.uploadEmployeeDocument(
+            emp.id, picked.bytes, picked.name);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(updated != null
+            ? '${isPhoto ? 'Photo' : 'Document'} uploaded to Cloudinary for "${emp.fullName}"'
+            : (provider.lastError ?? 'Cloudinary upload failed')),
+        backgroundColor:
+            updated != null ? AppColors.successGreen : AppColors.dangerRed,
       ),
     );
   }
@@ -69,10 +112,14 @@ class _EmployeesScreenState extends State<EmployeesScreen> {
     );
     if (!confirmed || !mounted) return;
 
-    context.read<EmployeeProvider>().deleteEmployee(employee.id);
+    final provider = context.read<EmployeeProvider>();
+    final ok = await provider.deleteEmployee(employee.id);
+    if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('Employee "${employee.fullName}" deleted'),
+        content: Text(ok
+            ? 'Employee "${employee.fullName}" deleted'
+            : (provider.lastError ?? 'Failed to delete employee')),
         backgroundColor: AppColors.dangerRed,
       ),
     );
@@ -328,7 +375,8 @@ class _EmployeesScreenState extends State<EmployeesScreen> {
                                     fontWeight: FontWeight.w700),
                               ),
                               Text(
-                                '${emp.designation} • ${emp.email}',
+                                '${emp.designation} • ${emp.email}'
+                                '${emp.reportingManagerName != null ? ' • Mgr: ${emp.reportingManagerName}' : ''}',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
@@ -357,6 +405,34 @@ class _EmployeesScreenState extends State<EmployeesScreen> {
                         Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
+                            IconButton(
+                              tooltip: 'Upload photo (Cloudinary)',
+                              icon: Icon(
+                                emp.photoUrl != null
+                                    ? Icons.portrait_rounded
+                                    : Icons.add_a_photo_outlined,
+                                color: emp.photoUrl != null
+                                    ? AppColors.successGreen
+                                    : AppColors.textSecondary,
+                                size: 20,
+                              ),
+                              onPressed: () =>
+                                  _uploadEmployeeAsset(emp, true),
+                            ),
+                            IconButton(
+                              tooltip: 'Upload document (Cloudinary)',
+                              icon: Icon(
+                                emp.documentUrl != null
+                                    ? Icons.description_rounded
+                                    : Icons.upload_file_outlined,
+                                color: emp.documentUrl != null
+                                    ? AppColors.successGreen
+                                    : AppColors.textSecondary,
+                                size: 20,
+                              ),
+                              onPressed: () =>
+                                  _uploadEmployeeAsset(emp, false),
+                            ),
                             IconButton(
                               tooltip: 'Edit employee',
                               icon: const Icon(Icons.edit_outlined,

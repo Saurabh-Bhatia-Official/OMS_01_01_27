@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:oms_frontend/core/constants/app_colors.dart';
+import 'package:oms_frontend/core/utils/file_pick_helper.dart';
 import 'package:oms_frontend/core/utils/formatters.dart';
 import 'package:oms_frontend/core/utils/responsive.dart';
 import 'package:oms_frontend/models/office_model.dart';
@@ -21,6 +22,16 @@ class _OfficesScreenState extends State<OfficesScreen> {
   final _searchController = TextEditingController();
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        context.read<OfficeProvider>().loadOffices();
+      }
+    });
+  }
+
+  @override
   void dispose() {
     _searchController.dispose();
     super.dispose();
@@ -32,25 +43,54 @@ class _OfficesScreenState extends State<OfficesScreen> {
       context: context,
       builder: (_) => OfficeFormDialog(
         existingOffice: existing,
-        onSave: (office) {
+        onSave: (office) async {
           if (existing == null) {
-            provider.addOffice(office);
+            final created = await provider.addOffice(office);
+            if (!mounted) return;
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
-                content: Text('Office "${office.name}" added'),
-                backgroundColor: AppColors.successGreen,
+                content: Text(created != null
+                    ? 'Office "${created.name}" saved to Neon DB'
+                    : (provider.lastError ?? 'Failed to add office')),
+                backgroundColor: created != null
+                    ? AppColors.successGreen
+                    : AppColors.dangerRed,
               ),
             );
           } else {
-            provider.updateOffice(office);
+            final updated = await provider.updateOffice(office);
+            if (!mounted) return;
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
-                content: Text('Office "${office.name}" updated'),
-                backgroundColor: AppColors.primaryBlue,
+                content: Text(updated != null
+                    ? 'Office "${updated.name}" updated'
+                    : (provider.lastError ?? 'Failed to update office')),
+                backgroundColor: updated != null
+                    ? AppColors.primaryBlue
+                    : AppColors.dangerRed,
               ),
             );
           }
         },
+      ),
+    );
+  }
+
+  Future<void> _uploadLogo(OfficeModel office) async {
+    final picked = await pickSingleFilePayload(isImage: true);
+    if (picked == null || !mounted) return;
+
+    final provider = context.read<OfficeProvider>();
+    final updated =
+        await provider.uploadOfficeLogo(office.id, picked.bytes, picked.name);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(updated != null
+            ? 'Logo uploaded to Cloudinary for "${office.name}"'
+            : (provider.lastError ?? 'Cloudinary logo upload failed')),
+        backgroundColor:
+            updated != null ? AppColors.successGreen : AppColors.dangerRed,
       ),
     );
   }
@@ -60,15 +100,19 @@ class _OfficesScreenState extends State<OfficesScreen> {
       context,
       title: 'Delete Office',
       message:
-          'Are you sure you want to remove "${office.name}"? This updates the local demo directory.',
+          'Are you sure you want to remove "${office.name}"? This removes the record from Neon PostgreSQL.',
       confirmLabel: 'Delete',
     );
     if (!confirmed || !mounted) return;
 
-    context.read<OfficeProvider>().deleteOffice(office.id);
+    final provider = context.read<OfficeProvider>();
+    final ok = await provider.deleteOffice(office.id);
+    if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('Office "${office.name}" deleted'),
+        content: Text(ok
+            ? 'Office "${office.name}" deleted'
+            : (provider.lastError ?? 'Failed to delete office')),
         backgroundColor: AppColors.dangerRed,
       ),
     );
@@ -240,6 +284,19 @@ class _OfficesScreenState extends State<OfficesScreen> {
                         Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
+                            IconButton(
+                              tooltip: 'Upload logo (Cloudinary)',
+                              icon: Icon(
+                                office.logoUrl != null
+                                    ? Icons.image_rounded
+                                    : Icons.add_photo_alternate_outlined,
+                                color: office.logoUrl != null
+                                    ? AppColors.successGreen
+                                    : AppColors.textSecondary,
+                                size: 20,
+                              ),
+                              onPressed: () => _uploadLogo(office),
+                            ),
                             IconButton(
                               tooltip: 'Edit office',
                               icon: const Icon(Icons.edit_outlined,

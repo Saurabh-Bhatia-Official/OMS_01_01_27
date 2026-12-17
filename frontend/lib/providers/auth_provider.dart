@@ -1,42 +1,40 @@
 import 'package:flutter/foundation.dart';
 import 'package:oms_frontend/core/constants/app_constants.dart';
+import 'package:oms_frontend/core/services/api_client.dart';
 import 'package:oms_frontend/models/office_model.dart';
+import 'package:oms_frontend/models/user_model.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 enum UserSessionRole { none, superAdmin, normalUser }
 
-/// Local frontend authentication, onboarding state, and demo preferences.
+/// Backend-integrated authentication, session persistence, and user preferences.
 class AuthProvider extends ChangeNotifier {
+  final ApiClient _api;
+
+  AuthProvider(this._api);
+
   UserSessionRole _role = UserSessionRole.none;
+  UserModel? _currentUser;
   String _currentUserName = 'Guest';
   String _currentUserEmail = '';
   OfficeModel? _pendingCreatedOffice;
   String _verifiedOfficeCode = '';
+  String? _lastError;
+  bool _isLoading = false;
 
-  // Registered demo Super Admin credentials (seeded + updated when user creates one)
-  final Map<String, String> _superAdminCredentials = {
-    AppConstants.demoSuperAdminUsername: AppConstants.demoSuperAdminPassword,
-    'admin@oms.com': AppConstants.demoSuperAdminPassword,
-  };
-
-  // Registered demo Normal User credentials
-  final Map<String, String> _normalUserCredentials = {
-    AppConstants.demoNormalUsername: AppConstants.demoNormalPassword,
-    'user': AppConstants.demoNormalPassword,
-    'employee@oms.com': AppConstants.demoNormalPassword,
-  };
-
-  // User preferences persisted locally via SharedPreferences
   bool _emailNotifications = true;
   bool _autoBackup = true;
   bool _shiftReminders = true;
   bool _compactMode = false;
 
   UserSessionRole get role => _role;
+  UserModel? get currentUser => _currentUser;
   String get currentUserName => _currentUserName;
   String get currentUserEmail => _currentUserEmail;
   OfficeModel? get pendingCreatedOffice => _pendingCreatedOffice;
   String get verifiedOfficeCode => _verifiedOfficeCode;
+  String? get lastError => _lastError;
+  bool get isLoading => _isLoading;
 
   bool get emailNotifications => _emailNotifications;
   bool get autoBackup => _autoBackup;
@@ -53,6 +51,11 @@ class AuthProvider extends ChangeNotifier {
       _autoBackup = prefs.getBool(AppConstants.prefAutoBackup) ?? true;
       _shiftReminders = prefs.getBool(AppConstants.prefShiftReminders) ?? true;
       _compactMode = prefs.getBool(AppConstants.prefDarkSidebar) ?? false;
+
+      final savedToken = prefs.getString(AppConstants.prefAuthToken);
+      if (savedToken != null && savedToken.isNotEmpty) {
+        _api.setToken(savedToken);
+      }
       notifyListeners();
     } catch (_) {
       // Safe fallback in test or restricted environments
@@ -81,6 +84,19 @@ class AuthProvider extends ChangeNotifier {
     } catch (_) {
       // Safe fallback
     }
+
+    if (_api.hasToken) {
+      try {
+        await _api.patch('/api/auth/preferences', body: {
+          'emailNotifications': _emailNotifications,
+          'autoBackup': _autoBackup,
+          'shiftReminders': _shiftReminders,
+          'compactMode': _compactMode,
+        });
+      } catch (_) {
+        // Keep local preference if server sync fails
+      }
+    }
   }
 
   void setPendingCreatedOffice(OfficeModel office) {
@@ -94,63 +110,223 @@ class AuthProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  void registerSuperAdmin({
+  Future<bool> registerSuperAdmin({
     required String fullName,
     required String username,
     required String email,
     required String password,
-  }) {
-    final normalizedUsername = username.trim().toLowerCase();
-    final normalizedEmail = email.trim().toLowerCase();
-    _superAdminCredentials[normalizedUsername] = password;
-    _superAdminCredentials[normalizedEmail] = password;
-    _currentUserName = fullName.trim();
-    _currentUserEmail = email.trim();
+    String? officeId,
+    String? officeName,
+  }) async {
+    _lastError = null;
+    _isLoading = true;
     notifyListeners();
+
+    try {
+      final data = await _api.post('/api/auth/register-super-admin', body: {
+        'fullName': fullName.trim(),
+        'username': username.trim(),
+        'email': email.trim(),
+        'password': password,
+        if (officeId != null && officeId.isNotEmpty) 'officeId': officeId,
+        if (officeName != null && officeName.isNotEmpty)
+          'officeName': officeName,
+      }) as Map<String, dynamic>;
+
+      await _applyAuthResponse(data, isSuperAdminPortal: false);
+      return true;
+    } on ApiException catch (e) {
+      _lastError = e.message;
+      return false;
+    } catch (e) {
+      _lastError = e.toString();
+      return false;
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
   }
 
-  bool loginSuperAdmin({
+  Future<bool> loginSuperAdmin({
     required String username,
     required String password,
-  }) {
-    final key = username.trim().toLowerCase();
-    final storedPassword = _superAdminCredentials[key];
-    if (storedPassword != null && storedPassword == password) {
-      _role = UserSessionRole.superAdmin;
-      _currentUserName = key == AppConstants.demoSuperAdminUsername
-          ? 'Aarav Sharma'
-          : username.trim();
-      _currentUserEmail =
-          key.contains('@') ? key : 'aarav.sharma@oms-enterprise.in';
-      notifyListeners();
-      return true;
-    }
-    return false;
+  }) async {
+    return _login(
+      username: username,
+      password: password,
+      loginType: 'SUPER_ADMIN',
+      targetRole: UserSessionRole.superAdmin,
+    );
   }
 
-  bool loginNormalUser({
+  Future<bool> loginNormalUser({
     required String username,
     required String password,
-  }) {
-    final key = username.trim().toLowerCase();
-    final storedPassword = _normalUserCredentials[key];
-    if (storedPassword != null && storedPassword == password) {
-      _role = UserSessionRole.normalUser;
-      _currentUserName =
-          (key == AppConstants.demoNormalUsername || key == 'user')
-              ? 'Vaishu Employee'
-              : username.trim();
-      _currentUserEmail = key.contains('@') ? key : 'user@oms.com';
-      notifyListeners();
-      return true;
-    }
-    return false;
+  }) async {
+    return _login(
+      username: username,
+      password: password,
+      loginType: 'NORMAL',
+      targetRole: UserSessionRole.normalUser,
+    );
   }
 
-  void logout() {
+  Future<bool> _login({
+    required String username,
+    required String password,
+    required String loginType,
+    required UserSessionRole targetRole,
+  }) async {
+    _lastError = null;
+    _isLoading = true;
+    notifyListeners();
+
+    try {
+      final data = await _api.post('/api/auth/login', body: {
+        'username': username.trim(),
+        'password': password,
+        'loginType': loginType,
+      }) as Map<String, dynamic>;
+
+      await _applyAuthResponse(
+        data,
+        isSuperAdminPortal: true,
+        forcedRole: targetRole,
+      );
+      return true;
+    } on ApiException catch (e) {
+      _lastError = e.message;
+      return false;
+    } catch (e) {
+      _lastError = e.toString();
+      return false;
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  Future<String?> requestPasswordReset(String email) async {
+    try {
+      final res = await _api.post('/api/auth/forgot-password', body: {
+        'email': email.trim(),
+      });
+      return res?.toString() ?? 'Password reset instructions queued.';
+    } on ApiException catch (e) {
+      _lastError = e.message;
+      return null;
+    }
+  }
+
+  Future<UserModel?> uploadMyAvatar(List<int> bytes, String filename) async {
+    final uid = _currentUser?.id;
+    if (uid == null || uid.isEmpty) return null;
+    try {
+      final data = await _api.multipart(
+        'POST',
+        '/api/users/$uid/avatar',
+        fieldName: 'file',
+        bytes: bytes,
+        filename: filename,
+      ) as Map<String, dynamic>;
+      _currentUser = UserModel.fromJson(data);
+      notifyListeners();
+      return _currentUser;
+    } on ApiException catch (e) {
+      _lastError = e.message;
+      notifyListeners();
+      return null;
+    }
+  }
+
+  Future<bool> updateProfile({
+    required String fullName,
+    String? phone,
+    String? jobTitle,
+    String? emergencyContactName,
+    String? emergencyContactPhone,
+  }) async {
+    _lastError = null;
+    try {
+      final data = await _api.patch('/api/auth/profile', body: {
+        'fullName': fullName.trim(),
+        'phone': phone?.trim(),
+        'jobTitle': jobTitle?.trim(),
+        'emergencyContactName': emergencyContactName?.trim(),
+        'emergencyContactPhone': emergencyContactPhone?.trim(),
+      }) as Map<String, dynamic>;
+      _currentUser = UserModel.fromJson(data);
+      _currentUserName = _currentUser!.fullName;
+      notifyListeners();
+      return true;
+    } on ApiException catch (e) {
+      _lastError = e.message;
+      notifyListeners();
+      return false;
+    }
+  }
+
+  Future<bool> changePassword({
+    required String currentPassword,
+    required String newPassword,
+  }) async {
+    _lastError = null;
+    try {
+      await _api.post('/api/auth/change-password', body: {
+        'currentPassword': currentPassword,
+        'newPassword': newPassword,
+      });
+      return true;
+    } on ApiException catch (e) {
+      _lastError = e.message;
+      notifyListeners();
+      return false;
+    }
+  }
+
+  Future<void> _applyAuthResponse(
+    Map<String, dynamic> data, {
+    required bool isSuperAdminPortal,
+    UserSessionRole? forcedRole,
+  }) async {
+    final token = data['token']?.toString();
+    final userJson = data['user'] as Map<String, dynamic>?;
+    if (userJson != null) {
+      final user = UserModel.fromJson(userJson);
+      _currentUser = user;
+      _currentUserName = user.fullName;
+      _currentUserEmail = user.email;
+      _emailNotifications = user.emailNotifications;
+      _autoBackup = user.autoBackup;
+      _shiftReminders = user.shiftReminders;
+      _compactMode = user.compactMode;
+    }
+
+    if (isSuperAdminPortal) {
+      _api.setToken(token);
+      _role = forcedRole ?? UserSessionRole.normalUser;
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        if (token != null) {
+          await prefs.setString(AppConstants.prefAuthToken, token);
+        }
+        await prefs.setString(AppConstants.prefAuthRole, _role.name);
+      } catch (_) {}
+    }
+  }
+
+  Future<void> logout() async {
     _role = UserSessionRole.none;
+    _currentUser = null;
     _currentUserName = 'Guest';
     _currentUserEmail = '';
+    _lastError = null;
+    _api.setToken(null);
     notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(AppConstants.prefAuthToken);
+      await prefs.remove(AppConstants.prefAuthRole);
+    } catch (_) {}
   }
 }

@@ -32,6 +32,21 @@ public class OfficeMeeting {
     @Column(name = "is_highlighted", nullable = false)
     private boolean highlighted = false;
 
+    @Column(name = "meeting_type", length = 20, nullable = false)
+    private String meetingType = "In-Person";
+
+    @Column(name = "video_link", columnDefinition = "TEXT")
+    private String videoLink;
+
+    @Column(length = 500)
+    private String participants;
+
+    @Column(name = "participant_count", nullable = false)
+    private int participantCount = 0;
+
+    @Column(name = "reminder_minutes", nullable = false)
+    private int reminderMinutes = 15;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -65,6 +80,21 @@ public class OfficeMeeting {
 
     public boolean isHighlighted() { return highlighted; }
     public void setHighlighted(boolean highlighted) { this.highlighted = highlighted; }
+
+    public String getMeetingType() { return meetingType; }
+    public void setMeetingType(String meetingType) { this.meetingType = meetingType; }
+
+    public String getVideoLink() { return videoLink; }
+    public void setVideoLink(String videoLink) { this.videoLink = videoLink; }
+
+    public String getParticipants() { return participants; }
+    public void setParticipants(String participants) { this.participants = participants; }
+
+    public int getParticipantCount() { return participantCount; }
+    public void setParticipantCount(int participantCount) { this.participantCount = participantCount; }
+
+    public int getReminderMinutes() { return reminderMinutes; }
+    public void setReminderMinutes(int reminderMinutes) { this.reminderMinutes = reminderMinutes; }
 
     public Instant getCreatedAt() { return createdAt; }
     public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }

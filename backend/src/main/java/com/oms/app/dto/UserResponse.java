@@ -19,8 +19,23 @@ public record UserResponse(
         boolean autoBackup,
         boolean shiftReminders,
         boolean compactMode,
+        String phone,
+        String jobTitle,
+        String emergencyContactName,
+        String emergencyContactPhone,
+        Instant passwordUpdatedAt,
         Instant lastLogin
 ) {
+    public UserResponse(
+            String id, String fullName, String username, String email, String role,
+            String officeId, String officeName, String status, String avatarUrl,
+            String avatarPublicId, boolean emailNotifications, boolean autoBackup,
+            boolean shiftReminders, boolean compactMode, Instant lastLogin) {
+        this(id, fullName, username, email, role, officeId, officeName, status, avatarUrl,
+                avatarPublicId, emailNotifications, autoBackup, shiftReminders, compactMode,
+                null, null, null, null, null, lastLogin);
+    }
+
     public static UserResponse from(User user) {
         return new UserResponse(
                 user.getId(),
@@ -37,6 +52,11 @@ public record UserResponse(
                 user.isAutoBackup(),
                 user.isShiftReminders(),
                 user.isCompactMode(),
+                user.getPhone(),
+                user.getJobTitle(),
+                user.getEmergencyContactName(),
+                user.getEmergencyContactPhone(),
+                user.getPasswordUpdatedAt(),
                 user.getLastLogin()
         );
     }

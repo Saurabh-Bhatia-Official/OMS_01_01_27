@@ -77,10 +77,17 @@ public class MediaController {
     @GetMapping
     public ResponseEntity<ApiResponse<PagedResponse<MediaUploadResponse>>> listAll(
             @RequestParam(required = false, defaultValue = "All") String fileType,
+            @RequestParam(required = false, defaultValue = "All") String folder,
+            @RequestParam(required = false) String search,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
         Pageable pageable = PageRequest.of(Math.max(0, page), Math.min(100, Math.max(1, size)), Sort.by(Sort.Direction.DESC, "createdAt"));
-        return ResponseEntity.ok(ApiResponse.ok(cloudinaryService.listAll(fileType, pageable)));
+        return ResponseEntity.ok(ApiResponse.ok(cloudinaryService.listAll(fileType, folder, search, pageable)));
+    }
+
+    @GetMapping("/folders")
+    public ResponseEntity<ApiResponse<List<String>>> listFolders() {
+        return ResponseEntity.ok(ApiResponse.ok(cloudinaryService.listFolders()));
     }
 
     @DeleteMapping("/{id}")

@@ -15,6 +15,10 @@ public interface AttendanceRecordRepository extends JpaRepository<AttendanceReco
 
     Page<AttendanceRecord> findByUserIdOrderByWorkDateDesc(String userId, Pageable pageable);
 
+    Page<AttendanceRecord> findByOfficeIdOrderByWorkDateDesc(String officeId, Pageable pageable);
+
+    Page<AttendanceRecord> findAllByOrderByWorkDateDesc(Pageable pageable);
+
     List<AttendanceRecord> findByUserIdAndWorkDateBetweenOrderByWorkDateDesc(String userId, LocalDate start, LocalDate end);
 
     long countByUserIdAndWorkDateBetween(String userId, LocalDate start, LocalDate end);

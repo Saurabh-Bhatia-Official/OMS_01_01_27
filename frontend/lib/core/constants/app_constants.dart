@@ -7,6 +7,12 @@ class AppConstants {
   static const String appTagline =
       'Unified Workspace, Office & Workforce Administration';
 
+  // Backend REST API base URL (override with --dart-define=API_BASE_URL=...)
+  static const String apiBaseUrl = String.fromEnvironment(
+    'API_BASE_URL',
+    defaultValue: 'http://localhost:8080',
+  );
+
   // Demo 12-digit organization activation codes
   static const String demoOfficeCode = '102488901234';
   static const List<String> validDemoOfficeCodes = [
@@ -33,4 +39,8 @@ class AppConstants {
   static const String prefAutoBackup = 'oms_auto_backup';
   static const String prefShiftReminders = 'oms_shift_reminders';
   static const String prefLastOfficeId = 'oms_last_office_id';
+  static const String prefAuthToken = 'oms_auth_token';
+  static const String prefAuthRole = 'oms_auth_role';
+  static const String prefUserJson = 'oms_user_json';
+  static const String prefOfflinePunches = 'oms_offline_punches';
 }

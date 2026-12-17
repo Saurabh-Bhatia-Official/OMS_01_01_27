@@ -29,5 +29,14 @@ public record EmployeeRequest(
         String status,
 
         @NotBlank(message = "Office ID is required")
-        String officeId
-) {}
+        String officeId,
+
+        String reportingManagerId,
+        String reportingManagerName
+) {
+    public EmployeeRequest(
+            String employeeCode, String fullName, String designation, String department,
+            String email, String phone, String shift, String status, String officeId) {
+        this(employeeCode, fullName, designation, department, email, phone, shift, status, officeId, null, null);
+    }
+}

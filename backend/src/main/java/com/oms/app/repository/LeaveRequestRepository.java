@@ -13,6 +13,8 @@ public interface LeaveRequestRepository extends JpaRepository<LeaveRequest, Stri
 
     Page<LeaveRequest> findByOfficeIdOrderByCreatedAtDesc(String officeId, Pageable pageable);
 
+    Page<LeaveRequest> findAllByOrderByCreatedAtDesc(Pageable pageable);
+
     @Query("SELECT COALESCE(SUM(l.daysCount), 0) FROM LeaveRequest l WHERE l.user.id = :userId AND l.leaveType = :leaveType AND l.status <> 'Rejected'")
     int sumUsedDaysByUserAndType(@Param("userId") String userId, @Param("leaveType") String leaveType);
 }

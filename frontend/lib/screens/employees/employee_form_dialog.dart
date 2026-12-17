@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:oms_frontend/core/constants/app_colors.dart';
 import 'package:oms_frontend/core/utils/validators.dart';
 import 'package:oms_frontend/models/employee_model.dart';
+import 'package:oms_frontend/providers/employee_provider.dart';
 import 'package:oms_frontend/widgets/custom_button.dart';
 import 'package:oms_frontend/widgets/custom_text_field.dart';
+import 'package:provider/provider.dart';
 
 /// Modal form dialog for adding or editing an Employee record.
 class EmployeeFormDialog extends StatefulWidget {
@@ -32,6 +34,8 @@ class _EmployeeFormDialogState extends State<EmployeeFormDialog> {
   late String _department;
   late String _shift;
   late String _status;
+  String? _reportingManagerId;
+  String? _reportingManagerName;
 
   bool get _isEditing => widget.existingEmployee != null;
 
@@ -51,6 +55,8 @@ class _EmployeeFormDialogState extends State<EmployeeFormDialog> {
     _department = e?.department ?? 'Operations';
     _shift = e?.shift ?? 'Morning (09:00 - 17:30)';
     _status = e?.status ?? 'Active';
+    _reportingManagerId = e?.reportingManagerId;
+    _reportingManagerName = e?.reportingManagerName;
   }
 
   @override
@@ -77,6 +83,8 @@ class _EmployeeFormDialogState extends State<EmployeeFormDialog> {
       shift: _shift,
       status: _status,
       officeId: e?.officeId ?? widget.officeId,
+      reportingManagerId: _reportingManagerId,
+      reportingManagerName: _reportingManagerName,
     );
     Navigator.of(context).pop();
     widget.onSave(result);
@@ -221,6 +229,52 @@ class _EmployeeFormDialogState extends State<EmployeeFormDialog> {
                       ),
                     ),
                   ],
+                ),
+                const SizedBox(height: 12),
+                Builder(
+                  builder: (context) {
+                    final candidates = context
+                        .read<EmployeeProvider>()
+                        .employees
+                        .where((emp) => emp.id != widget.existingEmployee?.id)
+                        .toList();
+                    final validSelected = candidates.any(
+                            (c) => c.id == _reportingManagerId)
+                        ? _reportingManagerId
+                        : '';
+                    return DropdownButtonFormField<String>(
+                      initialValue: validSelected,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Reporting Manager',
+                        prefixIcon: Icon(Icons.supervisor_account_outlined),
+                      ),
+                      items: [
+                        const DropdownMenuItem<String>(
+                          value: '',
+                          child: Text('None (Top-Level)'),
+                        ),
+                        ...candidates.map((m) => DropdownMenuItem<String>(
+                              value: m.id,
+                              child: Text('${m.fullName} (${m.designation})'),
+                            )),
+                      ],
+                      onChanged: (val) {
+                        setState(() {
+                          if (val == null || val.isEmpty) {
+                            _reportingManagerId = null;
+                            _reportingManagerName = null;
+                          } else {
+                            _reportingManagerId = val;
+                            _reportingManagerName = candidates
+                                .where((c) => c.id == val)
+                                .firstOrNull
+                                ?.fullName;
+                          }
+                        });
+                      },
+                    );
+                  },
                 ),
               ],
             ),

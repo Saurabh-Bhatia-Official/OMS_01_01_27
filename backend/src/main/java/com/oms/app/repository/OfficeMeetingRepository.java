@@ -9,5 +9,7 @@ public interface OfficeMeetingRepository extends JpaRepository<OfficeMeeting, St
 
     Page<OfficeMeeting> findByOfficeIdOrderByMeetingDateAsc(String officeId, Pageable pageable);
 
+    Page<OfficeMeeting> findAllByOrderByMeetingDateAsc(Pageable pageable);
+
     long countByOfficeId(String officeId);
 }

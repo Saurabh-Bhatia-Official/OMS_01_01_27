@@ -232,5 +232,21 @@ public class EmployeeService {
         emp.setShift(req.shift().trim());
         emp.setStatus(req.status() != null && !req.status().isBlank() ? req.status().trim() : "Active");
         emp.setOffice(office);
+        if (req.reportingManagerId() != null && !req.reportingManagerId().isBlank()) {
+            String mgrId = req.reportingManagerId().trim();
+            emp.setReportingManagerId(mgrId);
+            String resolvedName = req.reportingManagerName();
+            if (resolvedName == null || resolvedName.isBlank()) {
+                resolvedName = employeeRepository.findById(mgrId)
+                        .map(Employee::getFullName)
+                        .orElse(null);
+            }
+            emp.setReportingManagerName(resolvedName);
+        } else {
+            emp.setReportingManagerId(null);
+            emp.setReportingManagerName(req.reportingManagerName() != null && !req.reportingManagerName().isBlank()
+                    ? req.reportingManagerName().trim()
+                    : null);
+        }
     }
 }
