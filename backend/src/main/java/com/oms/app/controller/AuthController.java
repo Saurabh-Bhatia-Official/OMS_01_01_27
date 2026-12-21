@@ -11,6 +11,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.Map;
+
 @RestController
 @RequestMapping("/api/auth")
 public class AuthController {
@@ -67,8 +69,48 @@ public class AuthController {
                 authService.updatePreferences(authentication.getName(), request)));
     }
 
+    @PatchMapping("/profile")
+    public ResponseEntity<ApiResponse<UserResponse>> updateProfile(
+            Authentication authentication,
+            @Valid @RequestBody UpdateProfileRequest request) {
+        return ResponseEntity.ok(ApiResponse.ok(
+                "Profile updated",
+                authService.updateProfile(authentication.getName(), request)));
+    }
+
+    @PostMapping("/change-password")
+    public ResponseEntity<ApiResponse<Void>> changePassword(
+            Authentication authentication,
+            @Valid @RequestBody ChangePasswordRequest request) {
+        authService.changePassword(authentication.getName(), request);
+        return ResponseEntity.ok(ApiResponse.ok("Password updated successfully", null));
+    }
+
     @PostMapping("/forgot-password")
     public ResponseEntity<ApiResponse<String>> forgotPassword(@Valid @RequestBody ForgotPasswordRequest request) {
         return ResponseEntity.ok(ApiResponse.ok(authService.requestPasswordReset(request)));
+    }
+
+    @PostMapping("/2fa/setup")
+    public ResponseEntity<ApiResponse<Map<String, String>>> setupTwoFactor(Authentication authentication) {
+        return ResponseEntity.ok(ApiResponse.ok(
+                "Two-factor secret generated",
+                authService.setupTwoFactor(authentication.getName())));
+    }
+
+    @PostMapping("/2fa/enable")
+    public ResponseEntity<ApiResponse<UserResponse>> enableTwoFactor(
+            Authentication authentication,
+            @RequestBody Map<String, String> body) {
+        return ResponseEntity.ok(ApiResponse.ok(
+                "Two-factor authentication enabled",
+                authService.enableTwoFactor(authentication.getName(), body.get("otpCode"))));
+    }
+
+    @PostMapping("/2fa/disable")
+    public ResponseEntity<ApiResponse<UserResponse>> disableTwoFactor(Authentication authentication) {
+        return ResponseEntity.ok(ApiResponse.ok(
+                "Two-factor authentication disabled",
+                authService.disableTwoFactor(authentication.getName())));
     }
 }

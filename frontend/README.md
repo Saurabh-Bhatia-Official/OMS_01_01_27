@@ -1,27 +1,17 @@
-# OMS Frontend
+# oms_frontend
 
-Flutter application scaffold for OMS.
+A new Flutter project.
 
-## Getting started
+## Getting Started
 
-From this directory, install dependencies and run the app:
+This project is a starting point for a Flutter application.
 
-```sh
-flutter pub get
-flutter run
-```
+A few resources to get you started if this is your first Flutter project:
 
-Run the widget tests with:
+- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
+- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
+- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
 
-```sh
-flutter test
-```
-
-## Project layout
-
-- `lib/core/`: shared constants, utilities, services, and widgets
-- `lib/models/`: application data models
-- `lib/screens/`: auth, home, profile, and settings screens
-- `lib/routes/`: navigation and route definitions
-- `assets/`: images, icons, and fonts
-- `windows/`: Windows platform configuration
+For help getting started with Flutter development, view the
+[online documentation](https://docs.flutter.dev/), which offers tutorials,
+samples, guidance on mobile development, and a full API reference.

@@ -16,8 +16,13 @@ public final class AuthDtos {
             @NotBlank(message = "Password is required")
             String password,
 
-            String loginType // optional: "SUPER_ADMIN" or "NORMAL"
-    ) {}
+            String loginType, // optional: "SUPER_ADMIN" or "NORMAL"
+            String otpCode
+    ) {
+        public LoginRequest(String username, String password, String loginType) {
+            this(username, password, loginType, null);
+        }
+    }
 
     public record RegisterSuperAdminRequest(
             @NotBlank(message = "Full name is required")
@@ -115,5 +120,27 @@ public final class AuthDtos {
             @NotBlank(message = "Email is required")
             @Email(message = "Enter a valid email address")
             String email
+    ) {}
+
+    public record UpdateProfileRequest(
+            @NotBlank(message = "Full name is required")
+            @Size(max = 150)
+            String fullName,
+            @Size(max = 40)
+            String phone,
+            @Size(max = 120)
+            String jobTitle,
+            @Size(max = 150)
+            String emergencyContactName,
+            @Size(max = 40)
+            String emergencyContactPhone
+    ) {}
+
+    public record ChangePasswordRequest(
+            @NotBlank(message = "Current password is required")
+            String currentPassword,
+            @NotBlank(message = "New password is required")
+            @Size(min = 6, max = 100, message = "New password must be at least 6 characters")
+            String newPassword
     ) {}
 }

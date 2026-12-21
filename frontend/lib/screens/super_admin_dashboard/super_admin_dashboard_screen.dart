@@ -3,12 +3,17 @@ import 'package:oms_frontend/core/constants/app_colors.dart';
 import 'package:oms_frontend/core/utils/formatters.dart';
 import 'package:oms_frontend/core/utils/responsive.dart';
 import 'package:oms_frontend/providers/auth_provider.dart';
+import 'package:oms_frontend/providers/office_ops_provider.dart';
 import 'package:oms_frontend/providers/office_provider.dart';
 import 'package:oms_frontend/providers/user_provider.dart';
+import 'package:oms_frontend/screens/employees/employees_screen.dart';
+import 'package:oms_frontend/screens/office_ops/office_ops_views.dart';
 import 'package:oms_frontend/screens/offices/offices_screen.dart';
 import 'package:oms_frontend/screens/reports/reports_screen.dart';
 import 'package:oms_frontend/screens/settings/settings_screen.dart';
 import 'package:oms_frontend/screens/users/users_screen.dart';
+import 'package:oms_frontend/screens/advanced_modules/advanced_modules_screen.dart';
+import 'package:oms_frontend/screens/advanced_modules/specialized_partial_modules_screen.dart';
 import 'package:oms_frontend/widgets/activity_list.dart';
 import 'package:oms_frontend/widgets/app_header.dart';
 import 'package:oms_frontend/widgets/confirm_dialog.dart';
@@ -36,10 +41,9 @@ class _SuperAdminDashboardScreenState extends State<SuperAdminDashboardScreen> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      context.read<OfficeProvider>()
-        ..loadSuperAdminDashboard()
-        ..fetchOffices();
-      context.read<UserProvider>().fetchUsers();
+      context.read<OfficeProvider>().loadDashboardAndOffices();
+      context.read<UserProvider>().loadUsers();
+      context.read<OfficeOpsProvider>().loadNotifications();
     });
   }
 
@@ -69,18 +73,64 @@ class _SuperAdminDashboardScreenState extends State<SuperAdminDashboardScreen> {
       icon: Icons.settings_outlined,
       selectedIcon: Icons.settings_rounded,
     ),
+    SidebarItem(
+      label: 'Employee Records',
+      icon: Icons.badge_outlined,
+      selectedIcon: Icons.badge_rounded,
+    ),
+    SidebarItem(
+      label: 'Attendance',
+      icon: Icons.calendar_month_outlined,
+      selectedIcon: Icons.calendar_month_rounded,
+    ),
+    SidebarItem(
+      label: 'Documents',
+      icon: Icons.folder_copy_outlined,
+      selectedIcon: Icons.folder_copy_rounded,
+    ),
+    SidebarItem(
+      label: 'Notices',
+      icon: Icons.campaign_outlined,
+      selectedIcon: Icons.campaign_rounded,
+    ),
+    SidebarItem(
+      label: 'Leave Management',
+      icon: Icons.event_available_outlined,
+      selectedIcon: Icons.event_available_rounded,
+    ),
+    SidebarItem(
+      label: 'Tasks',
+      icon: Icons.fact_check_outlined,
+      selectedIcon: Icons.fact_check_rounded,
+    ),
+    SidebarItem(
+      label: 'Meetings / Shifts',
+      icon: Icons.event_note_outlined,
+      selectedIcon: Icons.event_note_rounded,
+    ),
+    SidebarItem(
+      label: 'Advanced Modules',
+      icon: Icons.extension_outlined,
+      selectedIcon: Icons.extension_rounded,
+    ),
+    SidebarItem(
+      label: 'Partial Module Tools',
+      icon: Icons.tune_outlined,
+      selectedIcon: Icons.tune_rounded,
+    ),
   ];
 
   Future<void> _handleLogout() async {
     final confirmed = await showConfirmDialog(
       context,
       title: 'Logout',
-      message: 'Sign out of Super Admin Dashboard and return to login selection?',
+      message:
+          'Sign out of Super Admin Dashboard and return to login selection?',
       confirmLabel: 'Logout',
     );
     if (!confirmed || !mounted) return;
 
-    await context.read<AuthProvider>().logout();
+    context.read<AuthProvider>().logout();
     widget.onLogout();
   }
 
@@ -107,10 +157,25 @@ class _SuperAdminDashboardScreenState extends State<SuperAdminDashboardScreen> {
 
     final titles = [
       ('Super Admin Dashboard', 'Organization overview & live system metrics'),
-      ('Offices Management', 'Add, edit, filter, and manage registered branches'),
-      ('Users Management', 'Manage administrators, managers, and staff accounts'),
+      (
+        'Offices Management',
+        'Add, edit, filter, and manage registered branches'
+      ),
+      (
+        'Users Management',
+        'Manage administrators, managers, and staff accounts'
+      ),
       ('Reports & Analytics', 'System-wide operational metrics and exports'),
-      ('Settings', 'Workspace configuration and account preferences'),
+      ('Settings', 'Workspace configuration and local demo preferences'),
+      ('Employee Records', 'Manage employees and workforce records'),
+      ('Attendance Management', 'Monitor check-ins, absences, and attendance'),
+      ('Document Management', 'Organize and manage office documents'),
+      ('Notice & Announcement', 'Create and publish organization notices'),
+      ('Leave Management', 'Review leave requests and balances'),
+      ('Task Management', 'Assign and track organizational tasks'),
+      ('Meetings / Shifts', 'Schedule meetings and manage shift rosters'),
+      ('Advanced Modules', 'Paid and partially implemented OMS module workflows'),
+      ('Partial Module Tools', 'Policies, alerts, integrations, analytics and security tools'),
     ];
 
     return Scaffold(
@@ -148,6 +213,8 @@ class _SuperAdminDashboardScreenState extends State<SuperAdminDashboardScreen> {
   }
 
   Widget _buildBody() {
+    final activeOfficeId =
+        context.watch<OfficeProvider>().selectedOffice?.id ?? 'off-1';
     switch (_selectedIndex) {
       case 0:
         return _SuperAdminOverview(
@@ -160,8 +227,36 @@ class _SuperAdminDashboardScreenState extends State<SuperAdminDashboardScreen> {
       case 3:
         return const ReportsScreen(isSuperAdmin: true);
       case 4:
-      default:
         return const SettingsScreen(isSuperAdmin: true);
+      case 5:
+        return const EmployeesScreen();
+      case 6:
+        return const AttendanceModuleView(isAdmin: true);
+      case 7:
+        return const DocumentsModuleView();
+      case 8:
+        return const NoticesModuleView(isAdmin: true);
+      case 9:
+        return LeavesModuleView(isAdmin: true, officeId: activeOfficeId);
+      case 10:
+        return const TasksModuleView(isAdmin: true);
+      case 11:
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const MeetingsModuleView(isAdmin: true),
+            const SizedBox(height: 24),
+            const ShiftsRosterModuleView(isAdmin: true),
+          ],
+        );
+      case 12:
+        return const AdvancedModulesScreen();
+      case 13:
+        return const SpecializedPartialModulesScreen();
+      default:
+        return _SuperAdminOverview(
+          onNavigateSection: _selectSection,
+        );
     }
   }
 }
@@ -175,17 +270,12 @@ class _SuperAdminOverview extends StatelessWidget {
   Widget build(BuildContext context) {
     final officeProvider = context.watch<OfficeProvider>();
     final userProvider = context.watch<UserProvider>();
-    final dash = officeProvider.dashboard;
     final cols = Responsive.dashboardGridColumns(context);
-
-    final totalOffices = dash?.totalOffices ?? officeProvider.offices.length;
-    final totalUsers = dash?.totalUsers ?? userProvider.users.length;
-    final totalRecords = dash?.totalRecords ?? (totalOffices + totalUsers);
 
     final cards = [
       DashboardCard(
         title: 'Total Offices',
-        value: Formatters.numberWithCommas(totalOffices),
+        value: Formatters.numberWithCommas(officeProvider.totalOfficesCount),
         icon: Icons.apartment_rounded,
         accentColor: AppColors.primaryBlue,
         trendLabel: 'Active',
@@ -193,18 +283,24 @@ class _SuperAdminOverview extends StatelessWidget {
       ),
       DashboardCard(
         title: 'Total Users',
-        value: Formatters.numberWithCommas(totalUsers),
+        value: Formatters.numberWithCommas(
+          userProvider.totalUsersCount > 0
+              ? userProvider.totalUsersCount
+              : officeProvider.dashboardTotalUsers,
+        ),
         icon: Icons.people_alt_rounded,
         accentColor: AppColors.darkBlue,
-        trendLabel: 'Synced',
+        trendLabel: '+4% mo',
         onTap: () => onNavigateSection(2),
       ),
       DashboardCard(
         title: 'Total Records',
-        value: Formatters.numberWithCommas(totalRecords),
+        value: Formatters.numberWithCommas(
+          officeProvider.totalRecordsCount(userProvider.users.length),
+        ),
         icon: Icons.folder_copy_rounded,
         accentColor: const Color(0xFF2B78B5),
-        trendLabel: 'PostgreSQL',
+        trendLabel: 'Synced',
         onTap: () => onNavigateSection(3),
       ),
       DashboardCard(
@@ -220,32 +316,6 @@ class _SuperAdminOverview extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (officeProvider.isLoading && dash == null)
-          const Padding(
-            padding: EdgeInsets.only(bottom: 12),
-            child: LinearProgressIndicator(),
-          ),
-        if (officeProvider.errorMessage != null)
-          Container(
-            width: double.infinity,
-            margin: const EdgeInsets.only(bottom: 14),
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: AppColors.lightRed,
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Row(
-              children: [
-                const Icon(Icons.error_outline_rounded, color: AppColors.dangerRed),
-                const SizedBox(width: 8),
-                Expanded(child: Text(officeProvider.errorMessage!)),
-                TextButton(
-                  onPressed: () => officeProvider.loadSuperAdminDashboard(),
-                  child: const Text('Retry'),
-                ),
-              ],
-            ),
-          ),
         GridView.builder(
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
@@ -259,19 +329,17 @@ class _SuperAdminOverview extends StatelessWidget {
           itemBuilder: (_, index) => cards[index],
         ),
         const SizedBox(height: 22),
-
-        // Quick Actions + Recent Activity responsive layout
         LayoutBuilder(
           builder: (context, constraints) {
             final sideBySide = constraints.maxWidth >= 860;
+            final activityPanel = ActivityList(
+              title: 'Recent Activity',
+              activities: officeProvider.activities,
+            );
             final quickPanel = _QuickAdminActions(
               onOpenOffices: () => onNavigateSection(1),
               onOpenUsers: () => onNavigateSection(2),
               onOpenReports: () => onNavigateSection(3),
-            );
-            final activityPanel = ActivityList(
-              title: 'Recent Activity',
-              activities: officeProvider.activities,
             );
 
             if (sideBySide) {
@@ -311,10 +379,7 @@ class _QuickAdminActions extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final officeProvider = context.watch<OfficeProvider>();
-    final offices = (officeProvider.dashboard?.topOffices.isNotEmpty ?? false)
-        ? officeProvider.dashboard!.topOffices
-        : officeProvider.offices.take(3).toList();
+    final offices = context.watch<OfficeProvider>().offices.take(3).toList();
 
     return Container(
       padding: const EdgeInsets.all(20),

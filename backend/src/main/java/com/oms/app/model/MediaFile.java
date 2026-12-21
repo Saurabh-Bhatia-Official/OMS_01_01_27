@@ -48,6 +48,24 @@ public class MediaFile {
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
+    @Column(name = "version_number", nullable = false)
+    private int versionNumber = 1;
+
+    @Column(name = "root_media_id", length = 64)
+    private String rootMediaId;
+
+    @Column(name = "signed_by", length = 150)
+    private String signedBy;
+
+    @Column(name = "signed_at")
+    private Instant signedAt;
+
+    @Column(name = "acknowledgement_required", nullable = false)
+    private boolean acknowledgementRequired = false;
+
+    @Column(name = "acknowledgement_count", nullable = false)
+    private int acknowledgementCount = 0;
+
     @PrePersist
     public void prePersist() {
         if (this.id == null || this.id.isBlank()) {
@@ -96,4 +114,16 @@ public class MediaFile {
 
     public Instant getCreatedAt() { return createdAt; }
     public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
+    public int getVersionNumber() { return versionNumber; }
+    public void setVersionNumber(int versionNumber) { this.versionNumber = versionNumber; }
+    public String getRootMediaId() { return rootMediaId; }
+    public void setRootMediaId(String rootMediaId) { this.rootMediaId = rootMediaId; }
+    public String getSignedBy() { return signedBy; }
+    public void setSignedBy(String signedBy) { this.signedBy = signedBy; }
+    public Instant getSignedAt() { return signedAt; }
+    public void setSignedAt(Instant signedAt) { this.signedAt = signedAt; }
+    public boolean isAcknowledgementRequired() { return acknowledgementRequired; }
+    public void setAcknowledgementRequired(boolean acknowledgementRequired) { this.acknowledgementRequired = acknowledgementRequired; }
+    public int getAcknowledgementCount() { return acknowledgementCount; }
+    public void setAcknowledgementCount(int acknowledgementCount) { this.acknowledgementCount = acknowledgementCount; }
 }
