@@ -16,13 +16,8 @@ public final class AuthDtos {
             @NotBlank(message = "Password is required")
             String password,
 
-            String loginType, // optional: "SUPER_ADMIN" or "NORMAL"
-            String otpCode
-    ) {
-        public LoginRequest(String username, String password, String loginType) {
-            this(username, password, loginType, null);
-        }
-    }
+            String loginType // optional: "SUPER_ADMIN" or "NORMAL"
+    ) {}
 
     public record RegisterSuperAdminRequest(
             @NotBlank(message = "Full name is required")

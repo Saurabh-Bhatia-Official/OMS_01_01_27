@@ -3,7 +3,6 @@ import 'package:flutter/foundation.dart';
 import 'package:oms_frontend/core/constants/app_constants.dart';
 import 'package:oms_frontend/core/services/api_client.dart';
 import 'package:oms_frontend/models/office_ops_models.dart';
-import 'package:oms_frontend/models/module_record_model.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Manages attendance, offline sync, shifts/roster, holidays, workspace config,
@@ -37,7 +36,6 @@ class OfficeOpsProvider extends ChangeNotifier {
   List<GlobalSearchHitModel> _searchHits = [];
   List<RolePermissionModel> _rolePermissions = [];
   List<SystemBackupModel> _backups = [];
-  List<ModuleRecordModel> _moduleRecords = [];
 
   bool _isLoading = false;
   String? _lastError;
@@ -68,8 +66,6 @@ class OfficeOpsProvider extends ChangeNotifier {
   List<RolePermissionModel> get rolePermissions =>
       List.unmodifiable(_rolePermissions);
   List<SystemBackupModel> get backups => List.unmodifiable(_backups);
-  List<ModuleRecordModel> get moduleRecords =>
-      List.unmodifiable(_moduleRecords);
 
   bool get isLoading => _isLoading;
   String? get lastError => _lastError;
@@ -103,10 +99,6 @@ class OfficeOpsProvider extends ChangeNotifier {
   Future<void> queueOfflinePunch({
     required String officeId,
     required String action,
-    double? latitude,
-    double? longitude,
-    String punchMethod = 'OFFLINE',
-    String? biometricDeviceId,
   }) async {
     final now = DateTime.now().toUtc();
     final punch = OfflinePunchModel(
@@ -115,10 +107,6 @@ class OfficeOpsProvider extends ChangeNotifier {
       action: action,
       workDate: now.toIso8601String().split('T').first,
       timestamp: now.toIso8601String(),
-      latitude: latitude,
-      longitude: longitude,
-      punchMethod: punchMethod,
-      biometricDeviceId: biometricDeviceId,
     );
     _offlinePunches = [..._offlinePunches, punch];
     await _saveOfflineQueue();
@@ -169,21 +157,11 @@ class OfficeOpsProvider extends ChangeNotifier {
     }
   }
 
-  Future<bool> checkIn({
-    String? officeId,
-    double? latitude,
-    double? longitude,
-    String punchMethod = 'MANUAL',
-    String? biometricDeviceId,
-  }) async {
+  Future<bool> checkIn({String? officeId}) async {
     _lastError = null;
     try {
       await _api.post('/api/office-ops/attendance/check-in', queryParams: {
         if (officeId != null && officeId.isNotEmpty) 'officeId': officeId,
-        if (latitude != null) 'latitude': latitude,
-        if (longitude != null) 'longitude': longitude,
-        'punchMethod': punchMethod,
-        if (biometricDeviceId != null) 'biometricDeviceId': biometricDeviceId,
       });
       await loadOfficeDashboard(officeId: officeId);
       await loadMyAttendance();
@@ -193,10 +171,6 @@ class OfficeOpsProvider extends ChangeNotifier {
         await queueOfflinePunch(
           officeId: officeId ?? 'off-1',
           action: 'CHECK_IN',
-          latitude: latitude,
-          longitude: longitude,
-          punchMethod: punchMethod,
-          biometricDeviceId: biometricDeviceId,
         );
         _lastError =
             'Network unavailable — check-in cached offline for sync.';
@@ -1133,173 +1107,6 @@ class OfficeOpsProvider extends ChangeNotifier {
     try {
       await _api.post('/api/backups/$backupId/restore');
       await loadWorkspaceSettings();
-      return true;
-    } on ApiException catch (e) {
-      _lastError = e.message;
-      notifyListeners();
-      return false;
-    }
-  }
-
-  // --- MVP CRUD framework for remaining OMS checklist modules ---
-  Future<void> loadModuleRecords({
-    required String moduleKey,
-    String? officeId,
-  }) async {
-    _isLoading = true;
-    _lastError = null;
-    notifyListeners();
-    try {
-      final data = await _api.get('/api/module-records', queryParams: {
-        'moduleKey': moduleKey,
-        if (officeId != null && officeId.isNotEmpty) 'officeId': officeId,
-      });
-      if (data is List) {
-        _moduleRecords = data
-            .whereType<Map<String, dynamic>>()
-            .map(ModuleRecordModel.fromJson)
-            .toList();
-      }
-    } on ApiException catch (e) {
-      _lastError = e.message;
-    } finally {
-      _isLoading = false;
-      notifyListeners();
-    }
-  }
-
-  Future<ModuleRecordModel?> createModuleRecord(
-    ModuleRecordModel record,
-  ) async {
-    _lastError = null;
-    try {
-      final data = await _api.post(
-        '/api/module-records',
-        body: record.toJson(),
-      ) as Map<String, dynamic>;
-      final created = ModuleRecordModel.fromJson(data);
-      _moduleRecords = [created, ..._moduleRecords];
-      notifyListeners();
-      return created;
-    } on ApiException catch (e) {
-      _lastError = e.message;
-      notifyListeners();
-      return null;
-    }
-  }
-
-  Future<bool> updateModuleRecord(ModuleRecordModel record) async {
-    _lastError = null;
-    try {
-      final data = await _api.put(
-        '/api/module-records/${record.id}',
-        body: record.toJson(),
-      ) as Map<String, dynamic>;
-      final updated = ModuleRecordModel.fromJson(data);
-      _moduleRecords =
-          _moduleRecords.map((item) => item.id == record.id ? updated : item).toList();
-      notifyListeners();
-      return true;
-    } on ApiException catch (e) {
-      _lastError = e.message;
-      notifyListeners();
-      return false;
-    }
-  }
-
-  Future<bool> deleteModuleRecord(String id) async {
-    _lastError = null;
-    try {
-      await _api.delete('/api/module-records/$id');
-      _moduleRecords = _moduleRecords.where((item) => item.id != id).toList();
-      notifyListeners();
-      return true;
-    } on ApiException catch (e) {
-      _lastError = e.message;
-      notifyListeners();
-      return false;
-    }
-  }
-
-  // --- Specialized partial-module APIs ---
-  Future<List<Map<String, dynamic>>> loadSpecializedRecords(
-    String module, {
-    String? officeId,
-    String? userId,
-  }) async {
-    _lastError = null;
-    try {
-      final data = await _api.get('/api/partial-modules/$module',
-          queryParams: {
-            if (officeId != null && officeId.isNotEmpty) 'officeId': officeId,
-            if (userId != null && userId.isNotEmpty) 'userId': userId,
-          });
-      if (data is List) {
-        return data
-            .whereType<Map<String, dynamic>>()
-            .toList();
-      }
-    } on ApiException catch (e) {
-      _lastError = e.message;
-      notifyListeners();
-    }
-    return const [];
-  }
-
-  Future<Map<String, dynamic>?> createSpecializedRecord(
-    String module,
-    Map<String, dynamic> body,
-  ) async {
-    _lastError = null;
-    try {
-      final data = await _api.post(
-        '/api/partial-modules/$module',
-        body: body,
-      ) as Map<String, dynamic>;
-      notifyListeners();
-      return data;
-    } on ApiException catch (e) {
-      _lastError = e.message;
-      notifyListeners();
-      return null;
-    }
-  }
-
-  Future<bool> updateSpecializedRecord(
-    String module,
-    String id,
-    Map<String, dynamic> body,
-  ) async {
-    _lastError = null;
-    try {
-      await _api.put('/api/partial-modules/$module/$id', body: body);
-      notifyListeners();
-      return true;
-    } on ApiException catch (e) {
-      _lastError = e.message;
-      notifyListeners();
-      return false;
-    }
-  }
-
-  Future<bool> deleteSpecializedRecord(String module, String id) async {
-    _lastError = null;
-    try {
-      await _api.delete('/api/partial-modules/$module/$id');
-      notifyListeners();
-      return true;
-    } on ApiException catch (e) {
-      _lastError = e.message;
-      notifyListeners();
-      return false;
-    }
-  }
-
-  Future<bool> revokeSession(String id) async {
-    _lastError = null;
-    try {
-      await _api.post('/api/partial-modules/sessions/$id/revoke');
-      notifyListeners();
       return true;
     } on ApiException catch (e) {
       _lastError = e.message;

@@ -24,8 +24,7 @@ public record UserResponse(
         String emergencyContactName,
         String emergencyContactPhone,
         Instant passwordUpdatedAt,
-        Instant lastLogin,
-        boolean twoFactorEnabled
+        Instant lastLogin
 ) {
     public UserResponse(
             String id, String fullName, String username, String email, String role,
@@ -34,7 +33,7 @@ public record UserResponse(
             boolean shiftReminders, boolean compactMode, Instant lastLogin) {
         this(id, fullName, username, email, role, officeId, officeName, status, avatarUrl,
                 avatarPublicId, emailNotifications, autoBackup, shiftReminders, compactMode,
-                null, null, null, null, null, lastLogin, false);
+                null, null, null, null, null, lastLogin);
     }
 
     public static UserResponse from(User user) {
@@ -58,8 +57,7 @@ public record UserResponse(
                 user.getEmergencyContactName(),
                 user.getEmergencyContactPhone(),
                 user.getPasswordUpdatedAt(),
-                user.getLastLogin(),
-                user.isTwoFactorEnabled()
+                user.getLastLogin()
         );
     }
 }

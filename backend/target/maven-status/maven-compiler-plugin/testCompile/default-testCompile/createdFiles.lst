@@ -1,7 +1,6 @@
-<<<<<<< Updated upstream
-=======
 com\oms\app\AuthAndServiceUnitTest.class
 com\oms\app\ApplicationTests.class
 com\oms\app\AuthAndSecurityWebTest.class
 com\oms\app\CloudinaryServiceTest.class
->>>>>>> Stashed changes
+com\oms\app\EmployeeAndMediaWebTest.class
+com\oms\app\OmsModulesUnitTest.class

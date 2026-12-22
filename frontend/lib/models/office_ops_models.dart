@@ -58,11 +58,6 @@ class OfflinePunchModel {
   final String action; // CHECK_IN or CHECK_OUT
   final String workDate;
   final String timestamp;
-  final double? latitude;
-  final double? longitude;
-  final String? ipAddress;
-  final String punchMethod;
-  final String? biometricDeviceId;
 
   const OfflinePunchModel({
     required this.clientPunchId,
@@ -70,11 +65,6 @@ class OfflinePunchModel {
     required this.action,
     required this.workDate,
     required this.timestamp,
-    this.latitude,
-    this.longitude,
-    this.ipAddress,
-    this.punchMethod = 'OFFLINE',
-    this.biometricDeviceId,
   });
 
   factory OfflinePunchModel.fromJson(Map<String, dynamic> json) {
@@ -84,11 +74,6 @@ class OfflinePunchModel {
       action: json['action']?.toString() ?? 'CHECK_IN',
       workDate: json['workDate']?.toString() ?? '',
       timestamp: json['timestamp']?.toString() ?? '',
-      latitude: (json['latitude'] as num?)?.toDouble(),
-      longitude: (json['longitude'] as num?)?.toDouble(),
-      ipAddress: json['ipAddress']?.toString(),
-      punchMethod: json['punchMethod']?.toString() ?? 'OFFLINE',
-      biometricDeviceId: json['biometricDeviceId']?.toString(),
     );
   }
 
@@ -98,11 +83,6 @@ class OfflinePunchModel {
         'action': action,
         'workDate': workDate,
         'timestamp': timestamp,
-        'latitude': latitude,
-        'longitude': longitude,
-        'ipAddress': ipAddress,
-        'punchMethod': punchMethod,
-        'biometricDeviceId': biometricDeviceId,
       };
 }
 

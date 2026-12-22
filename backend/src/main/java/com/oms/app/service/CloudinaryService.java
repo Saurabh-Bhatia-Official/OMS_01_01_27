@@ -93,10 +93,6 @@ public class CloudinaryService {
         existing.setPublicId(String.valueOf(uploaded.get("public_id")));
         existing.setResourceType(isImage ? "image" : "raw");
         existing.setUploadedBy(uploadedBy);
-        existing.setVersionNumber(existing.getVersionNumber() + 1);
-        if (existing.getRootMediaId() == null || existing.getRootMediaId().isBlank()) {
-            existing.setRootMediaId(existing.getId());
-        }
 
         MediaFile saved = mediaFileRepository.save(existing);
         deleteFromCloudinaryQuietly(oldPublicId, oldResourceType);
@@ -125,6 +121,36 @@ public class CloudinaryService {
         MediaFile media = mediaFileRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Media file not found: " + id));
         return MediaUploadResponse.from(media);
+    }
+
+    @Transactional
+    public MediaUploadResponse updateMetadata(
+            String id, String fileName, String folder, String officeId,
+            String department, String visibility, String allowedRoles, String description) {
+        MediaFile media = mediaFileRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Media file not found: " + id));
+        if (fileName != null && !fileName.isBlank()) {
+            media.setFileName(sanitizeFilename(fileName));
+        }
+        if (folder != null && !folder.isBlank()) {
+            media.setFolder(folder.trim());
+        }
+        if (officeId != null) {
+            media.setOfficeId(officeId.isBlank() ? null : officeId.trim());
+        }
+        if (department != null) {
+            media.setDepartment(department.isBlank() ? null : department.trim());
+        }
+        if (visibility != null && !visibility.isBlank()) {
+            media.setVisibility(visibility.trim().toUpperCase(Locale.ROOT));
+        }
+        if (allowedRoles != null) {
+            media.setAllowedRoles(allowedRoles.isBlank() ? null : allowedRoles.trim());
+        }
+        if (description != null) {
+            media.setDescription(description.trim());
+        }
+        return MediaUploadResponse.from(mediaFileRepository.save(media));
     }
 
     @Transactional(readOnly = true)

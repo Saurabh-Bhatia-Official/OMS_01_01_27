@@ -150,13 +150,11 @@ class AuthProvider extends ChangeNotifier {
   Future<bool> loginSuperAdmin({
     required String username,
     required String password,
-    String? otpCode,
   }) async {
     return _login(
       username: username,
       password: password,
       loginType: 'SUPER_ADMIN',
-      otpCode: otpCode,
       targetRole: UserSessionRole.superAdmin,
     );
   }
@@ -164,13 +162,11 @@ class AuthProvider extends ChangeNotifier {
   Future<bool> loginNormalUser({
     required String username,
     required String password,
-    String? otpCode,
   }) async {
     return _login(
       username: username,
       password: password,
       loginType: 'NORMAL',
-      otpCode: otpCode,
       targetRole: UserSessionRole.normalUser,
     );
   }
@@ -180,7 +176,6 @@ class AuthProvider extends ChangeNotifier {
     required String password,
     required String loginType,
     required UserSessionRole targetRole,
-    String? otpCode,
   }) async {
     _lastError = null;
     _isLoading = true;
@@ -191,7 +186,6 @@ class AuthProvider extends ChangeNotifier {
         'username': username.trim(),
         'password': password,
         'loginType': loginType,
-        if (otpCode != null && otpCode.isNotEmpty) 'otpCode': otpCode,
       }) as Map<String, dynamic>;
 
       await _applyAuthResponse(
@@ -318,55 +312,6 @@ class AuthProvider extends ChangeNotifier {
         }
         await prefs.setString(AppConstants.prefAuthRole, _role.name);
       } catch (_) {}
-    }
-  }
-
-  Future<void> refreshCurrentUser() async {
-    try {
-      final data = await _api.get('/api/auth/me');
-      if (data is Map<String, dynamic>) {
-        _currentUser = UserModel.fromJson(data);
-        _currentUserName = _currentUser!.fullName;
-        notifyListeners();
-      }
-    } catch (_) {}
-  }
-
-  Future<String?> setupTwoFactor() async {
-    _lastError = null;
-    try {
-      final data = await _api.post('/api/auth/2fa/setup') as Map<String, dynamic>;
-      return data['secret']?.toString();
-    } on ApiException catch (e) {
-      _lastError = e.message;
-      notifyListeners();
-      return null;
-    }
-  }
-
-  Future<bool> enableTwoFactor(String otpCode) async {
-    _lastError = null;
-    try {
-      await _api.post('/api/auth/2fa/enable', body: {'otpCode': otpCode});
-      await refreshCurrentUser();
-      return true;
-    } on ApiException catch (e) {
-      _lastError = e.message;
-      notifyListeners();
-      return false;
-    }
-  }
-
-  Future<bool> disableTwoFactor() async {
-    _lastError = null;
-    try {
-      await _api.post('/api/auth/2fa/disable');
-      await refreshCurrentUser();
-      return true;
-    } on ApiException catch (e) {
-      _lastError = e.message;
-      notifyListeners();
-      return false;
     }
   }
 

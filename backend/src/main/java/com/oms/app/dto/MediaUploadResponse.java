@@ -17,23 +17,8 @@ public record MediaUploadResponse(
         String entityType,
         String entityId,
         String uploadedBy,
-        Instant createdAt,
-        int versionNumber,
-        String rootMediaId,
-        String signedBy,
-        Instant signedAt,
-        boolean acknowledgementRequired,
-        int acknowledgementCount
+        Instant createdAt
 ) {
-    public MediaUploadResponse(
-            String id, String fileName, String fileType, String contentType, Long fileSize,
-            String secureUrl, String publicId, String resourceType, String folder,
-            String entityType, String entityId, String uploadedBy, Instant createdAt) {
-        this(id, fileName, fileType, contentType, fileSize, secureUrl, publicId,
-                resourceType, folder, entityType, entityId, uploadedBy, createdAt,
-                1, null, null, null, false, 0);
-    }
-
     public static MediaUploadResponse from(MediaFile entity) {
         return new MediaUploadResponse(
                 entity.getId(),
@@ -48,13 +33,7 @@ public record MediaUploadResponse(
                 entity.getEntityType(),
                 entity.getEntityId(),
                 entity.getUploadedBy(),
-                entity.getCreatedAt(),
-                entity.getVersionNumber(),
-                entity.getRootMediaId(),
-                entity.getSignedBy(),
-                entity.getSignedAt(),
-                entity.isAcknowledgementRequired(),
-                entity.getAcknowledgementCount()
+                entity.getCreatedAt()
         );
     }
 }

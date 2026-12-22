@@ -12,8 +12,6 @@ import 'package:oms_frontend/screens/offices/offices_screen.dart';
 import 'package:oms_frontend/screens/reports/reports_screen.dart';
 import 'package:oms_frontend/screens/settings/settings_screen.dart';
 import 'package:oms_frontend/screens/users/users_screen.dart';
-import 'package:oms_frontend/screens/advanced_modules/advanced_modules_screen.dart';
-import 'package:oms_frontend/screens/advanced_modules/specialized_partial_modules_screen.dart';
 import 'package:oms_frontend/widgets/activity_list.dart';
 import 'package:oms_frontend/widgets/app_header.dart';
 import 'package:oms_frontend/widgets/confirm_dialog.dart';
@@ -108,16 +106,6 @@ class _SuperAdminDashboardScreenState extends State<SuperAdminDashboardScreen> {
       icon: Icons.event_note_outlined,
       selectedIcon: Icons.event_note_rounded,
     ),
-    SidebarItem(
-      label: 'Advanced Modules',
-      icon: Icons.extension_outlined,
-      selectedIcon: Icons.extension_rounded,
-    ),
-    SidebarItem(
-      label: 'Partial Module Tools',
-      icon: Icons.tune_outlined,
-      selectedIcon: Icons.tune_rounded,
-    ),
   ];
 
   Future<void> _handleLogout() async {
@@ -174,8 +162,6 @@ class _SuperAdminDashboardScreenState extends State<SuperAdminDashboardScreen> {
       ('Leave Management', 'Review leave requests and balances'),
       ('Task Management', 'Assign and track organizational tasks'),
       ('Meetings / Shifts', 'Schedule meetings and manage shift rosters'),
-      ('Advanced Modules', 'Paid and partially implemented OMS module workflows'),
-      ('Partial Module Tools', 'Policies, alerts, integrations, analytics and security tools'),
     ];
 
     return Scaffold(
@@ -249,10 +235,6 @@ class _SuperAdminDashboardScreenState extends State<SuperAdminDashboardScreen> {
             const ShiftsRosterModuleView(isAdmin: true),
           ],
         );
-      case 12:
-        return const AdvancedModulesScreen();
-      case 13:
-        return const SpecializedPartialModulesScreen();
       default:
         return _SuperAdminOverview(
           onNavigateSection: _selectSection,

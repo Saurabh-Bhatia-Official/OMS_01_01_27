@@ -70,15 +70,6 @@ public class User {
     @Column(name = "password_updated_at")
     private Instant passwordUpdatedAt;
 
-    @Column(name = "two_factor_enabled", nullable = false)
-    private boolean twoFactorEnabled = false;
-
-    @Column(name = "two_factor_secret", length = 255)
-    private String twoFactorSecret;
-
-    @Column(name = "ip_allowlist", columnDefinition = "TEXT")
-    private String ipAllowlist;
-
     @Column(name = "last_login")
     private Instant lastLogin;
 
@@ -164,12 +155,6 @@ public class User {
 
     public Instant getPasswordUpdatedAt() { return passwordUpdatedAt; }
     public void setPasswordUpdatedAt(Instant passwordUpdatedAt) { this.passwordUpdatedAt = passwordUpdatedAt; }
-    public boolean isTwoFactorEnabled() { return twoFactorEnabled; }
-    public void setTwoFactorEnabled(boolean twoFactorEnabled) { this.twoFactorEnabled = twoFactorEnabled; }
-    public String getTwoFactorSecret() { return twoFactorSecret; }
-    public void setTwoFactorSecret(String twoFactorSecret) { this.twoFactorSecret = twoFactorSecret; }
-    public String getIpAllowlist() { return ipAllowlist; }
-    public void setIpAllowlist(String ipAllowlist) { this.ipAllowlist = ipAllowlist; }
 
     public Instant getLastLogin() { return lastLogin; }
     public void setLastLogin(Instant lastLogin) { this.lastLogin = lastLogin; }

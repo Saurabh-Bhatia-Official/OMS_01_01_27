@@ -17,12 +17,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.security.SecureRandom;
-import javax.crypto.Mac;
-import javax.crypto.spec.SecretKeySpec;
-import java.nio.ByteBuffer;
 import java.time.Instant;
 import java.util.Locale;
-import java.util.Map;
 
 @Service
 public class AuthService {
@@ -64,12 +60,6 @@ public class AuthService {
         if ("SUPER_ADMIN".equalsIgnoreCase(request.loginType())
                 && !"Super Admin".equalsIgnoreCase(user.getRole())) {
             throw new UnauthorizedException("This portal requires Super Admin privileges.");
-        }
-
-        if (user.isTwoFactorEnabled()) {
-            if (request.otpCode() == null || !verifyTotp(user.getTwoFactorSecret(), request.otpCode())) {
-                throw new UnauthorizedException("A valid two-factor authentication code is required.");
-            }
         }
 
         user.setLastLogin(Instant.now());
@@ -225,110 +215,6 @@ public class AuthService {
     public String requestPasswordReset(ForgotPasswordRequest request) {
         return "If an account exists for " + request.email().trim()
                 + ", password reset instructions have been queued by your administrator.";
-    }
-
-    @Transactional
-    public Map<String, String> setupTwoFactor(String username) {
-        User user = userRepository.findByUsernameOrEmailIgnoreCase(username)
-                .orElseThrow(() -> new ResourceNotFoundException("Authenticated user not found."));
-        byte[] secretBytes = new byte[20];
-        RANDOM.nextBytes(secretBytes);
-        String secret = base32Encode(secretBytes);
-        user.setTwoFactorSecret(secret);
-        userRepository.save(user);
-        return Map.of("secret", secret);
-    }
-
-    @Transactional
-    public UserResponse enableTwoFactor(String username, String otpCode) {
-        User user = userRepository.findByUsernameOrEmailIgnoreCase(username)
-                .orElseThrow(() -> new ResourceNotFoundException("Authenticated user not found."));
-        if (user.getTwoFactorSecret() == null || !verifyTotp(user.getTwoFactorSecret(), otpCode)) {
-            throw new BadRequestException("Invalid 2FA verification code.");
-        }
-        user.setTwoFactorEnabled(true);
-        return UserResponse.from(userRepository.save(user));
-    }
-
-    @Transactional
-    public UserResponse disableTwoFactor(String username) {
-        User user = userRepository.findByUsernameOrEmailIgnoreCase(username)
-                .orElseThrow(() -> new ResourceNotFoundException("Authenticated user not found."));
-        user.setTwoFactorEnabled(false);
-        user.setTwoFactorSecret(null);
-        return UserResponse.from(userRepository.save(user));
-    }
-
-    private boolean verifyTotp(String secret, String otpCode) {
-        if (secret == null || otpCode == null || !otpCode.matches("\\d{6}")) {
-            return false;
-        }
-        try {
-            long counter = Instant.now().getEpochSecond() / 30;
-            for (long drift = -1; drift <= 1; drift++) {
-                if (generateTotp(secret, counter + drift).equals(otpCode)) {
-                    return true;
-                }
-            }
-        } catch (Exception ignored) {
-            return false;
-        }
-        return false;
-    }
-
-    private String generateTotp(String secret, long counter) throws Exception {
-        byte[] key = base32Decode(secret);
-        byte[] data = ByteBuffer.allocate(8).putLong(counter).array();
-        Mac mac = Mac.getInstance("HmacSHA1");
-        mac.init(new SecretKeySpec(key, "HmacSHA1"));
-        byte[] hash = mac.doFinal(data);
-        int offset = hash[hash.length - 1] & 0x0f;
-        int binary = ((hash[offset] & 0x7f) << 24)
-                | ((hash[offset + 1] & 0xff) << 16)
-                | ((hash[offset + 2] & 0xff) << 8)
-                | (hash[offset + 3] & 0xff);
-        return String.format(Locale.ROOT, "%06d", binary % 1_000_000);
-    }
-
-    private static String base32Encode(byte[] bytes) {
-        final char[] alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".toCharArray();
-        StringBuilder out = new StringBuilder();
-        int buffer = 0;
-        int bits = 0;
-        for (byte value : bytes) {
-            buffer = (buffer << 8) | (value & 0xff);
-            bits += 8;
-            while (bits >= 5) {
-                out.append(alphabet[(buffer >> (bits - 5)) & 31]);
-                bits -= 5;
-            }
-        }
-        if (bits > 0) {
-            out.append(alphabet[(buffer << (5 - bits)) & 31]);
-        }
-        return out.toString();
-    }
-
-    private static byte[] base32Decode(String secret) {
-        String normalized = secret.replace("=", "").toUpperCase(Locale.ROOT);
-        int outputLength = normalized.length() * 5 / 8;
-        byte[] out = new byte[outputLength];
-        int buffer = 0;
-        int bitsLeft = 0;
-        int index = 0;
-        for (char ch : normalized.toCharArray()) {
-            int value;
-            if (ch >= 'A' && ch <= 'Z') value = ch - 'A';
-            else if (ch >= '2' && ch <= '7') value = ch - '2' + 26;
-            else continue;
-            buffer = (buffer << 5) | value;
-            bitsLeft += 5;
-            if (bitsLeft >= 8) {
-                out[index++] = (byte) ((buffer >> (bitsLeft - 8)) & 0xff);
-                bitsLeft -= 8;
-            }
-        }
-        return out;
     }
 
     private AuthResponse createUserWithRole(

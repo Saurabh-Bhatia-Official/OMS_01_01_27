@@ -11,8 +11,6 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.Map;
-
 @RestController
 @RequestMapping("/api/auth")
 public class AuthController {
@@ -89,28 +87,5 @@ public class AuthController {
     @PostMapping("/forgot-password")
     public ResponseEntity<ApiResponse<String>> forgotPassword(@Valid @RequestBody ForgotPasswordRequest request) {
         return ResponseEntity.ok(ApiResponse.ok(authService.requestPasswordReset(request)));
-    }
-
-    @PostMapping("/2fa/setup")
-    public ResponseEntity<ApiResponse<Map<String, String>>> setupTwoFactor(Authentication authentication) {
-        return ResponseEntity.ok(ApiResponse.ok(
-                "Two-factor secret generated",
-                authService.setupTwoFactor(authentication.getName())));
-    }
-
-    @PostMapping("/2fa/enable")
-    public ResponseEntity<ApiResponse<UserResponse>> enableTwoFactor(
-            Authentication authentication,
-            @RequestBody Map<String, String> body) {
-        return ResponseEntity.ok(ApiResponse.ok(
-                "Two-factor authentication enabled",
-                authService.enableTwoFactor(authentication.getName(), body.get("otpCode"))));
-    }
-
-    @PostMapping("/2fa/disable")
-    public ResponseEntity<ApiResponse<UserResponse>> disableTwoFactor(Authentication authentication) {
-        return ResponseEntity.ok(ApiResponse.ok(
-                "Two-factor authentication disabled",
-                authService.disableTwoFactor(authentication.getName())));
     }
 }
