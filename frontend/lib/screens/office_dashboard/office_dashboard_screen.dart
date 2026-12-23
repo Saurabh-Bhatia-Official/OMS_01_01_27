@@ -8,6 +8,7 @@ import 'package:oms_frontend/providers/employee_provider.dart';
 import 'package:oms_frontend/providers/office_ops_provider.dart';
 import 'package:oms_frontend/providers/office_provider.dart';
 import 'package:oms_frontend/screens/employees/employees_screen.dart';
+import 'package:oms_frontend/screens/enterprise/geo_biometric_view.dart';
 import 'package:oms_frontend/screens/office_ops/office_ops_views.dart';
 import 'package:oms_frontend/screens/settings/settings_screen.dart';
 import 'package:oms_frontend/widgets/app_header.dart';
@@ -199,7 +200,14 @@ class _OfficeDashboardScreenState extends State<OfficeDashboardScreen> {
           onSwitchOffice: widget.onSwitchOffice,
         );
       case 2:
-        return AttendanceModuleView(isAdmin: false, officeId: officeId);
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            AttendanceModuleView(isAdmin: false, officeId: officeId),
+            const SizedBox(height: 24),
+            GeoBiometricView(isAdmin: false, officeId: officeId),
+          ],
+        );
       case 3:
         return LeavesModuleView(isAdmin: false, officeId: officeId);
       case 4:

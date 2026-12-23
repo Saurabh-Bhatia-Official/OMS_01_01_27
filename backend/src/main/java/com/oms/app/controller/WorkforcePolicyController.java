@@ -30,6 +30,7 @@ public class WorkforcePolicyController {
     }
 
     public record GeofenceReq(@NotBlank String officeId, @NotBlank String name, double latitude, double longitude, int radiusMeters, boolean enforced) {}
+    public record GeofenceUpdateReq(@NotBlank String name, double latitude, double longitude, int radiusMeters, boolean enforced, boolean active) {}
     public record GeoCheckInReq(String officeId, double latitude, double longitude) {}
     public record BiometricDeviceReq(@NotBlank String officeId, @NotBlank String deviceName, @NotBlank String serialNumber, @NotBlank String vendor, String endpointUrl) {}
     public record BiometricLogReq(String deviceId, @NotBlank String officeId, @NotBlank String employeeCode, String punchType, Instant punchTime, String verificationMode) {}
@@ -55,6 +56,23 @@ public class WorkforcePolicyController {
                 "id", g.getId(), "name", g.getName(), "radiusMeters", g.getRadiusMeters(), "enforced", g.isEnforced())));
     }
 
+    @PutMapping("/geofence/{id}")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'OFFICE_ADMIN')")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> updateGeofence(
+            @PathVariable String id, @Valid @RequestBody GeofenceUpdateReq req, Authentication auth) {
+        OfficeGeofence g = service.updateGeofence(id, req.name(), req.latitude(), req.longitude(),
+                req.radiusMeters(), req.enforced(), req.active(), auth != null ? auth.getName() : "admin");
+        return ResponseEntity.ok(ApiResponse.ok("Geofence updated", Map.of(
+                "id", g.getId(), "name", g.getName(), "radiusMeters", g.getRadiusMeters(), "enforced", g.isEnforced(), "active", g.isActive())));
+    }
+
+    @DeleteMapping("/geofence/{id}")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'OFFICE_ADMIN')")
+    public ResponseEntity<ApiResponse<Void>> deleteGeofence(@PathVariable String id, Authentication auth) {
+        service.deleteGeofence(id, auth != null ? auth.getName() : "admin");
+        return ResponseEntity.ok(ApiResponse.ok("Geofence deleted", null));
+    }
+
     @PostMapping("/geofence/verify")
     public ResponseEntity<ApiResponse<Map<String, Object>>> verifyLocation(@Valid @RequestBody GeoCheckInReq req) {
         return ResponseEntity.ok(ApiResponse.ok(service.verifyLocation(req.officeId(), req.latitude(), req.longitude())));
@@ -65,7 +83,33 @@ public class WorkforcePolicyController {
         AttendanceRecord r = service.geoCheckIn(auth.getName(), req.officeId(), req.latitude(), req.longitude());
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.ok("Geo-fenced check-in recorded", Map.of(
                 "id", r.getId(), "workDate", String.valueOf(r.getWorkDate()), "status", r.getStatus(),
-                "withinGeofence", Boolean.TRUE.equals(r.getWithinGeofence()), "syncSource", r.getSyncSource())));
+                "lateMinutes", r.getLateMinutes(), "withinGeofence", Boolean.TRUE.equals(r.getWithinGeofence()),
+                "syncSource", r.getSyncSource())));
+    }
+
+    @PostMapping("/geofence/check-out")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> geoCheckOut(@RequestBody GeoCheckInReq req, Authentication auth) {
+        AttendanceRecord r = service.geoCheckOut(auth.getName(), req.officeId(), req.latitude(), req.longitude());
+        return ResponseEntity.ok(ApiResponse.ok("Geo-fenced check-out recorded", Map.of(
+                "id", r.getId(), "workDate", String.valueOf(r.getWorkDate()),
+                "workMinutes", r.getWorkMinutes(), "earlyDepartureMinutes", r.getEarlyDepartureMinutes(),
+                "checkOutWithinGeofence", Boolean.TRUE.equals(r.getCheckOutWithinGeofence()))));
+    }
+
+    @GetMapping("/geofence/attendance-report")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'OFFICE_ADMIN', 'MANAGER')")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> attendanceReport(
+            @RequestParam(required = false) String officeId,
+            @RequestParam(defaultValue = "30") int days) {
+        return ResponseEntity.ok(ApiResponse.ok(service.getGeoAttendanceReport(officeId, days)));
+    }
+
+    @PostMapping("/biometric/devices/{id}/sync")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'OFFICE_ADMIN')")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> syncBiometricDevice(
+            @PathVariable String id, Authentication auth) {
+        return ResponseEntity.ok(ApiResponse.ok("Biometric device sync status",
+                service.triggerBiometricDeviceSync(id, auth != null ? auth.getName() : "admin")));
     }
 
     @GetMapping("/biometric/devices")

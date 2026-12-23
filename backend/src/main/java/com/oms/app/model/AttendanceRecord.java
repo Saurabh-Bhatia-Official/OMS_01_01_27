@@ -68,6 +68,18 @@ public class AttendanceRecord {
     @Column(name = "work_mode", length = 20, nullable = false)
     private String workMode = "OFFICE";
 
+    @Column(name = "early_departure_minutes", nullable = false)
+    private int earlyDepartureMinutes = 0;
+
+    @Column(name = "check_out_latitude")
+    private Double checkOutLatitude;
+
+    @Column(name = "check_out_longitude")
+    private Double checkOutLongitude;
+
+    @Column(name = "check_out_within_geofence")
+    private Boolean checkOutWithinGeofence;
+
     @PrePersist
     public void prePersist() {
         if (this.id == null || this.id.isBlank()) {
@@ -131,4 +143,16 @@ public class AttendanceRecord {
 
     public String getWorkMode() { return workMode; }
     public void setWorkMode(String workMode) { this.workMode = workMode; }
+
+    public int getEarlyDepartureMinutes() { return earlyDepartureMinutes; }
+    public void setEarlyDepartureMinutes(int earlyDepartureMinutes) { this.earlyDepartureMinutes = earlyDepartureMinutes; }
+
+    public Double getCheckOutLatitude() { return checkOutLatitude; }
+    public void setCheckOutLatitude(Double checkOutLatitude) { this.checkOutLatitude = checkOutLatitude; }
+
+    public Double getCheckOutLongitude() { return checkOutLongitude; }
+    public void setCheckOutLongitude(Double checkOutLongitude) { this.checkOutLongitude = checkOutLongitude; }
+
+    public Boolean getCheckOutWithinGeofence() { return checkOutWithinGeofence; }
+    public void setCheckOutWithinGeofence(Boolean checkOutWithinGeofence) { this.checkOutWithinGeofence = checkOutWithinGeofence; }
 }

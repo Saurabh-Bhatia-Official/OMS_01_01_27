@@ -21,6 +21,7 @@ com\oms\app\service\NotificationService.class
 com\oms\app\repository\ActivityRepository.class
 com\oms\app\controller\RbacController$AssignRoleRequest.class
 com\oms\app\dto\ReportDtos$ReportsSummaryDto.class
+com\oms\app\controller\EnterpriseAnalyticsIntegrationController$AlertTemplateReq.class
 com\oms\app\service\SecurityGovernanceBillingService.class
 com\oms\app\controller\ProjectTimesheetController$TimesheetReq.class
 com\oms\app\service\AuditService$AuditLogDto.class
@@ -176,6 +177,7 @@ com\oms\app\controller\ProjectTimesheetController.class
 com\oms\app\controller\SecurityGovernanceBillingController$CompanyUserReq.class
 com\oms\app\repository\TaskHistoryRepository.class
 com\oms\app\controller\PayrollExpenseController.class
+com\oms\app\controller\WorkforcePolicyController$GeofenceUpdateReq.class
 com\oms\app\service\AssetHelpdeskVisitorService.class
 com\oms\app\model\OfficeMeeting.class
 com\oms\app\dto\ModuleDtos$WorkspaceSettingsRequest.class

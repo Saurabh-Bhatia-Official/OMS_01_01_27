@@ -33,7 +33,9 @@ public class EnterpriseAnalyticsIntegrationController {
     public record TriggerAlertReq(@NotBlank String subject, @NotBlank String body) {}
     public record KpiReq(String officeId, @NotBlank String name, @NotBlank String metricKey, String category,
                          BigDecimal targetValue, String unit, String period, boolean pinned) {}
-    public record ApiKeyReq(@NotBlank String name, String scopes, String officeId) {}
+    public record AlertTemplateReq(String officeId, @NotBlank String name, @NotBlank String eventType,
+                                   String channel, @NotBlank String subjectTemplate, @NotBlank String bodyTemplate) {}
+    public record ApiKeyReq(@NotBlank String name, String scopes, String officeId, Integer rateLimitPerMin) {}
     public record CalendarIntReq(String officeId, @NotBlank String provider, String calendarId, String syncDirection, boolean enabled) {}
 
     // --- Module 39: Multi-Channel Alerts ---
@@ -62,6 +64,46 @@ public class EnterpriseAnalyticsIntegrationController {
     @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'OFFICE_ADMIN')")
     public ResponseEntity<ApiResponse<Map<String, Object>>> trigger(@PathVariable String id, @Valid @RequestBody TriggerAlertReq req) {
         return ResponseEntity.ok(ApiResponse.ok("Alert dispatched", service.triggerAlert(id, req.subject(), req.body())));
+    }
+
+    @DeleteMapping("/alerts/rules/{id}")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'OFFICE_ADMIN')")
+    public ResponseEntity<ApiResponse<Void>> deleteRule(@PathVariable String id, Authentication auth) {
+        service.deleteAlertRule(id, auth != null ? auth.getName() : "admin");
+        return ResponseEntity.ok(ApiResponse.ok("Alert rule deleted", null));
+    }
+
+    @PostMapping("/alerts/templates")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'OFFICE_ADMIN')")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> createTemplate(@Valid @RequestBody AlertTemplateReq req, Authentication auth) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.ok("Alert template created",
+                service.createAlertTemplate(req.officeId(), req.name(), req.eventType(), req.channel(),
+                        req.subjectTemplate(), req.bodyTemplate(), auth.getName())));
+    }
+
+    @GetMapping("/alerts/templates")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'OFFICE_ADMIN', 'MANAGER')")
+    public ResponseEntity<ApiResponse<List<Map<String, Object>>>> listTemplates() {
+        return ResponseEntity.ok(ApiResponse.ok(service.listAlertTemplates()));
+    }
+
+    @DeleteMapping("/alerts/templates/{id}")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'OFFICE_ADMIN')")
+    public ResponseEntity<ApiResponse<Void>> deleteTemplate(@PathVariable String id) {
+        service.deleteAlertTemplate(id);
+        return ResponseEntity.ok(ApiResponse.ok("Alert template deleted", null));
+    }
+
+    @PostMapping("/alerts/logs/{logId}/retry")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'OFFICE_ADMIN')")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> retryAlert(@PathVariable String logId) {
+        return ResponseEntity.ok(ApiResponse.ok("Alert retry executed", service.retryAlertLog(logId)));
+    }
+
+    @GetMapping("/alerts/providers")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'OFFICE_ADMIN')")
+    public ResponseEntity<ApiResponse<List<Map<String, Object>>>> alertProviders() {
+        return ResponseEntity.ok(ApiResponse.ok(service.getAlertProviderStatus()));
     }
 
     @GetMapping("/alerts/logs")
@@ -127,8 +169,15 @@ public class EnterpriseAnalyticsIntegrationController {
     @PostMapping("/integrations/api-keys")
     @PreAuthorize("hasRole('SUPER_ADMIN')")
     public ResponseEntity<ApiResponse<Map<String, Object>>> createApiKey(@Valid @RequestBody ApiKeyReq req, Authentication auth) {
+        int limit = req.rateLimitPerMin() != null ? req.rateLimitPerMin() : 60;
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.ok("API key created (store securely; shown once)",
-                service.createApiKey(req.name(), req.scopes(), req.officeId(), auth.getName())));
+                service.createApiKey(req.name(), req.scopes(), req.officeId(), limit, auth.getName())));
+    }
+
+    @GetMapping("/integrations/api-keys/usage")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> apiUsage() {
+        return ResponseEntity.ok(ApiResponse.ok(service.getApiUsageSummary()));
     }
 
     @GetMapping("/integrations/api-keys")
@@ -142,6 +191,22 @@ public class EnterpriseAnalyticsIntegrationController {
     public ResponseEntity<ApiResponse<Void>> revokeApiKey(@PathVariable String id, Authentication auth) {
         service.revokeApiKey(id, auth.getName());
         return ResponseEntity.ok(ApiResponse.ok("API key revoked", null));
+    }
+
+    @GetMapping("/integrations/calendars/providers")
+    public ResponseEntity<ApiResponse<List<Map<String, Object>>>> calendarProviders() {
+        return ResponseEntity.ok(ApiResponse.ok(service.getCalendarProvidersStatus()));
+    }
+
+    @PostMapping("/integrations/calendars/{id}/sync")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> syncCalendar(@PathVariable String id) {
+        return ResponseEntity.ok(ApiResponse.ok("Calendar sync status updated", service.syncCalendarIntegration(id)));
+    }
+
+    @DeleteMapping("/integrations/calendars/{id}")
+    public ResponseEntity<ApiResponse<Void>> deleteCalendar(@PathVariable String id) {
+        service.deleteCalendarIntegration(id);
+        return ResponseEntity.ok(ApiResponse.ok("Calendar integration removed", null));
     }
 
     @PostMapping("/integrations/calendars")

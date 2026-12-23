@@ -11,8 +11,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
-import java.time.Instant;
-import java.time.LocalDate;
+import java.time.*;
 import java.util.*;
 
 @Service
@@ -79,7 +78,40 @@ public class WorkforcePolicyService {
         g.setLongitude(lng);
         g.setRadiusMeters(Math.max(10, radiusMeters));
         g.setEnforced(enforced);
-        return geofenceRepository.save(g);
+        OfficeGeofence saved = geofenceRepository.save(g);
+        auditService.record("system", "ADMIN", officeId, "GEOFENCE", "CREATE",
+                "OFFICE_GEOFENCE", saved.getId(), "INFO", "Created geofence " + saved.getName(), null, saved.getRadiusMeters() + "m");
+        return saved;
+    }
+
+    @Transactional
+    public OfficeGeofence updateGeofence(String id, String name, double lat, double lng, int radiusMeters, boolean enforced, boolean active, String actor) {
+        if (lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+            throw new BadRequestException("Invalid GPS coordinates.");
+        }
+        OfficeGeofence g = geofenceRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Geofence not found: " + id));
+        g.setName(name.trim());
+        g.setLatitude(lat);
+        g.setLongitude(lng);
+        g.setRadiusMeters(Math.max(10, radiusMeters));
+        g.setEnforced(enforced);
+        g.setActive(active);
+        OfficeGeofence saved = geofenceRepository.save(g);
+        auditService.record(actor, "ADMIN", g.getOffice().getId(), "GEOFENCE", "UPDATE",
+                "OFFICE_GEOFENCE", saved.getId(), "INFO", "Updated geofence " + saved.getName(), null, saved.getRadiusMeters() + "m");
+        return saved;
+    }
+
+    @Transactional
+    public void deleteGeofence(String id, String actor) {
+        OfficeGeofence g = geofenceRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Geofence not found: " + id));
+        String officeId = g.getOffice().getId();
+        String name = g.getName();
+        geofenceRepository.delete(g);
+        auditService.record(actor, "ADMIN", officeId, "GEOFENCE", "DELETE",
+                "OFFICE_GEOFENCE", id, "WARNING", "Deleted geofence " + name, name, null);
     }
 
     @Transactional(readOnly = true)
@@ -135,13 +167,129 @@ public class WorkforcePolicyService {
         if (rec.getCheckInTime() != null) {
             throw new BadRequestException("Already checked in for today.");
         }
-        rec.setCheckInTime(Instant.now());
-        rec.setStatus("On Time");
+        Instant now = Instant.now();
+        OrganizationSettings settings = workspaceConfigService.getOrCreateSettings(office.getId());
+        ZoneId zone;
+        try { zone = ZoneId.of(settings.getTimezone()); } catch (Exception ex) { zone = ZoneId.of("Asia/Kolkata"); }
+        LocalTime shiftStart;
+        try { shiftStart = LocalTime.parse(settings.getDefaultShiftStart()); } catch (Exception ex) { shiftStart = LocalTime.of(9, 0); }
+        long minsAfter = Duration.between(ZonedDateTime.of(today, shiftStart, zone), now.atZone(zone)).toMinutes();
+        int lateMinutes = (int) Math.max(0, minsAfter);
+        String status = minsAfter <= settings.getGracePeriodMinutes() ? "On Time"
+                : (minsAfter <= settings.getHalfDayThresholdMinutes() ? "Late" : "Half-Day");
+
+        rec.setCheckInTime(now);
+        rec.setStatus(status);
+        rec.setLateMinutes(lateMinutes);
         rec.setSyncSource("GEOFENCE");
         rec.setLatitude(lat);
         rec.setLongitude(lng);
         rec.setWithinGeofence(inside);
         return attendanceRepository.save(rec);
+    }
+
+    @Transactional
+    public AttendanceRecord geoCheckOut(String username, String officeId, double lat, double lng) {
+        User user = userRepository.findByUsernameOrEmailIgnoreCase(username)
+                .orElseThrow(() -> new ResourceNotFoundException("User not found: " + username));
+        Office office = (officeId != null && !officeId.isBlank())
+                ? officeRepository.findById(officeId).orElseThrow(() -> new ResourceNotFoundException("Office not found: " + officeId))
+                : user.getOffice();
+        if (office == null) throw new BadRequestException("No office associated with user.");
+
+        Map<String, Object> check = verifyLocation(office.getId(), lat, lng);
+        boolean inside = Boolean.TRUE.equals(check.get("withinGeofence"));
+        boolean enforced = geofenceRepository.findByOfficeIdAndActiveTrue(office.getId()).stream().anyMatch(OfficeGeofence::isEnforced);
+        if (enforced && !inside) {
+            throw new BadRequestException("Outside office geofence (" + check.get("nearestDistanceMeters") + "m away) for check-out.");
+        }
+        LocalDate today = LocalDate.now();
+        AttendanceRecord rec = attendanceRepository.findByUserIdAndWorkDate(user.getId(), today)
+                .orElseThrow(() -> new BadRequestException("Please check in before checking out."));
+        if (rec.getCheckOutTime() != null) {
+            throw new BadRequestException("Already checked out for today.");
+        }
+        Instant now = Instant.now();
+        OrganizationSettings settings = workspaceConfigService.getOrCreateSettings(office.getId());
+        ZoneId zone;
+        try { zone = ZoneId.of(settings.getTimezone()); } catch (Exception ex) { zone = ZoneId.of("Asia/Kolkata"); }
+        LocalTime shiftEnd;
+        try { shiftEnd = LocalTime.parse(settings.getDefaultShiftEnd()); } catch (Exception ex) { shiftEnd = LocalTime.of(17, 30); }
+        long minsBeforeEnd = Duration.between(now.atZone(zone), ZonedDateTime.of(today, shiftEnd, zone)).toMinutes();
+        int earlyMins = (int) Math.max(0, minsBeforeEnd);
+
+        rec.setCheckOutTime(now);
+        rec.setWorkMinutes(rec.getCheckInTime() != null ? (int) Math.max(0, Duration.between(rec.getCheckInTime(), now).toMinutes()) : 0);
+        rec.setEarlyDepartureMinutes(earlyMins);
+        rec.setCheckOutLatitude(lat);
+        rec.setCheckOutLongitude(lng);
+        rec.setCheckOutWithinGeofence(inside);
+        return attendanceRepository.save(rec);
+    }
+
+    @Transactional
+    public Map<String, Object> triggerBiometricDeviceSync(String deviceId, String actor) {
+        BiometricDevice device = biometricDeviceRepository.findById(deviceId)
+                .orElseThrow(() -> new ResourceNotFoundException("Biometric device not found: " + deviceId));
+        if (device.getEndpointUrl() == null || device.getEndpointUrl().isBlank()) {
+            device.setStatus("PENDING_EXTERNAL_CONFIG");
+            biometricDeviceRepository.save(device);
+            return Map.of(
+                    "deviceId", device.getId(),
+                    "status", "PENDING_EXTERNAL_CONFIG",
+                    "syncedCount", 0,
+                    "message", "Device endpoint URL / vendor credentials are not configured. Live biometric hardware verification cannot proceed."
+            );
+        }
+        device.setStatus("PENDING_EXTERNAL_CONFIG");
+        biometricDeviceRepository.save(device);
+        auditService.record(actor, "ADMIN", device.getOffice().getId(), "BIOMETRIC", "SYNC_REQUESTED",
+                "BIOMETRIC_DEVICE", device.getId(), "INFO",
+                "Biometric sync requested for " + device.getDeviceName() + " (awaiting vendor adapter credentials)", null, device.getStatus());
+        return Map.of(
+                "deviceId", device.getId(),
+                "status", "PENDING_EXTERNAL_CONFIG",
+                "syncedCount", 0,
+                "message", "Vendor biometric adapter (ZKTeco/eSSL/Hikvision) credentials are required for live hardware pull."
+        );
+    }
+
+    @Transactional(readOnly = true)
+    public Map<String, Object> getGeoAttendanceReport(String officeId, int days) {
+        int safeDays = Math.max(1, Math.min(365, days));
+        LocalDate end = LocalDate.now();
+        LocalDate start = end.minusDays(safeDays - 1L);
+        List<AttendanceRecord> list = attendanceRepository.findForPeriod(officeId, start, end);
+        long geoCount = list.stream().filter(a -> "GEOFENCE".equalsIgnoreCase(a.getSyncSource())).count();
+        long outsideFence = list.stream().filter(a -> Boolean.FALSE.equals(a.getWithinGeofence()) || Boolean.FALSE.equals(a.getCheckOutWithinGeofence())).count();
+        long lateCount = list.stream().filter(a -> a.getLateMinutes() > 0).count();
+        long earlyDepartures = list.stream().filter(a -> a.getEarlyDepartureMinutes() > 0).count();
+        Map<String, Object> res = new LinkedHashMap<>();
+        res.put("periodDays", safeDays);
+        res.put("totalRecords", list.size());
+        res.put("geofenceCheckIns", geoCount);
+        res.put("outsideGeofenceCount", outsideFence);
+        res.put("lateArrivals", lateCount);
+        res.put("earlyDepartures", earlyDepartures);
+        res.put("biometricDevices", (officeId != null && !officeId.isBlank())
+                ? biometricDeviceRepository.findByOfficeId(officeId).size()
+                : biometricDeviceRepository.count());
+        res.put("recentRecords", list.stream().limit(25).map(a -> {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("id", a.getId());
+            m.put("workDate", String.valueOf(a.getWorkDate()));
+            m.put("userName", a.getUser() != null ? a.getUser().getFullName() : "");
+            m.put("officeName", a.getOffice() != null ? a.getOffice().getName() : "");
+            m.put("status", a.getStatus());
+            m.put("syncSource", a.getSyncSource());
+            m.put("lateMinutes", a.getLateMinutes());
+            m.put("earlyDepartureMinutes", a.getEarlyDepartureMinutes());
+            m.put("workMinutes", a.getWorkMinutes());
+            m.put("withinGeofence", a.getWithinGeofence());
+            m.put("checkOutWithinGeofence", a.getCheckOutWithinGeofence());
+            return m;
+        }).toList());
+        return res;
     }
 
     @Transactional(readOnly = true)

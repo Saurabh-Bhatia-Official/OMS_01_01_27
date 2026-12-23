@@ -92,6 +92,52 @@ public class SecurityGovernanceBillingService {
         return jdbc.queryForList("SELECT * FROM sso_providers ORDER BY created_at DESC");
     }
 
+    @Transactional
+    public Map<String, Object> updateSsoProvider(String id, String name, String providerType, String issuerUrl,
+                                                 String clientId, String callbackUrl, String domainRestriction,
+                                                 boolean enabled, String actor) {
+        List<Map<String, Object>> rows = jdbc.queryForList("SELECT id FROM sso_providers WHERE id = ?", id);
+        if (rows.isEmpty()) throw new ResourceNotFoundException("SSO provider not found: " + id);
+        jdbc.update("""
+                UPDATE sso_providers
+                SET name = ?, provider_type = ?, issuer_url = ?, client_id = ?, callback_url = ?,
+                    domain_restriction = ?, is_enabled = ?, status = 'PENDING_EXTERNAL_CONFIG', updated_at = NOW()
+                WHERE id = ?
+                """, name.trim(), providerType.trim().toUpperCase(Locale.ROOT),
+                blankToNull(issuerUrl), blankToNull(clientId), blankToNull(callbackUrl),
+                blankToNull(domainRestriction), enabled, id);
+        auditService.record(actor, "Super Admin", null, "SECURITY", "UPDATE_SSO",
+                "SSO_PROVIDER", id, "WARNING", "Updated SSO provider " + name, null, providerType);
+        return jdbc.queryForMap("SELECT * FROM sso_providers WHERE id = ?", id);
+    }
+
+    @Transactional
+    public void deleteSsoProvider(String id, String actor) {
+        jdbc.update("DELETE FROM sso_providers WHERE id = ?", id);
+        auditService.record(actor, "Super Admin", null, "SECURITY", "DELETE_SSO",
+                "SSO_PROVIDER", id, "WARNING", "Deleted SSO provider " + id, id, null);
+    }
+
+    @Transactional
+    public int revokeAllUserSessions(String userId, String actor) {
+        int count = jdbc.update("UPDATE user_sessions SET status = 'REVOKED', revoked_at = NOW() WHERE user_id = ? AND status = 'ACTIVE'", userId);
+        auditService.record(actor, "Super Admin", null, "SECURITY", "REVOKE_ALL_SESSIONS",
+                "USER", userId, "WARNING", "Revoked " + count + " active session(s) for user " + userId, "ACTIVE", "REVOKED");
+        return count;
+    }
+
+    @Transactional
+    public Map<String, Object> getSecurityOverview() {
+        Map<String, Object> overview = new LinkedHashMap<>();
+        overview.put("policy", getSecurityPolicy(null));
+        overview.put("ssoProviderCount", jdbc.queryForObject("SELECT COUNT(*) FROM sso_providers", Long.class));
+        overview.put("activeSessions", jdbc.queryForObject("SELECT COUNT(*) FROM user_sessions WHERE status = 'ACTIVE'", Long.class));
+        overview.put("failedLogins", jdbc.queryForObject("SELECT COUNT(*) FROM login_attempts WHERE success = FALSE", Long.class));
+        overview.put("totalLoginAttempts", jdbc.queryForObject("SELECT COUNT(*) FROM login_attempts", Long.class));
+        overview.put("activeApiKeys", jdbc.queryForObject("SELECT COUNT(*) FROM api_keys WHERE is_active = TRUE", Long.class));
+        return overview;
+    }
+
     @Transactional(readOnly = true)
     public List<Map<String, Object>> listUserSessions(String userId) {
         if (userId != null && !userId.isBlank()) {
@@ -178,6 +224,151 @@ public class SecurityGovernanceBillingService {
     @Transactional(readOnly = true)
     public List<Map<String, Object>> listPlans() {
         return jdbc.queryForList("SELECT * FROM subscription_plans WHERE is_active = TRUE ORDER BY monthly_price ASC");
+    }
+
+    @Transactional
+    public Map<String, Object> updatePlan(String id, String name, BigDecimal monthlyPrice, BigDecimal annualPrice,
+                                          String currency, int maxSeats, int maxOffices, String modulesIncluded, boolean active) {
+        List<Map<String, Object>> rows = jdbc.queryForList("SELECT id FROM subscription_plans WHERE id = ?", id);
+        if (rows.isEmpty()) throw new ResourceNotFoundException("Subscription plan not found: " + id);
+        jdbc.update("""
+                UPDATE subscription_plans
+                SET name = ?, monthly_price = ?, annual_price = ?, currency = ?,
+                    max_seats = ?, max_offices = ?, modules_included = ?, is_active = ?
+                WHERE id = ?
+                """, name.trim(), nz(monthlyPrice), nz(annualPrice),
+                currency != null ? currency : "INR", Math.max(1, maxSeats), Math.max(1, maxOffices),
+                modulesIncluded != null ? modulesIncluded : "01-15", active, id);
+        return jdbc.queryForMap("SELECT * FROM subscription_plans WHERE id = ?", id);
+    }
+
+    @Transactional
+    public Map<String, Object> changeSubscriptionPlan(String subscriptionId, String newPlanId, String billingCycle, String actor) {
+        List<Map<String, Object>> subs = jdbc.queryForList("SELECT * FROM company_subscriptions WHERE id = ?", subscriptionId);
+        if (subs.isEmpty()) throw new ResourceNotFoundException("Subscription not found: " + subscriptionId);
+        List<Map<String, Object>> plans = jdbc.queryForList("SELECT * FROM subscription_plans WHERE id = ?", newPlanId);
+        if (plans.isEmpty()) throw new ResourceNotFoundException("Target plan not found: " + newPlanId);
+        Map<String, Object> plan = plans.get(0);
+        String cycle = billingCycle != null && !billingCycle.isBlank() ? billingCycle.toUpperCase(Locale.ROOT)
+                : String.valueOf(subs.get(0).get("billing_cycle"));
+        int maxSeats = ((Number) plan.get("max_seats")).intValue();
+        LocalDate start = LocalDate.now();
+        LocalDate renewal = "ANNUAL".equals(cycle) ? start.plusYears(1) : start.plusMonths(1);
+        jdbc.update("""
+                UPDATE company_subscriptions
+                SET plan_id = ?, billing_cycle = ?, seats_purchased = ?, status = 'ACTIVE', renewal_date = ?, updated_at = NOW()
+                WHERE id = ?
+                """, newPlanId, cycle, maxSeats, renewal, subscriptionId);
+        BigDecimal price = "ANNUAL".equals(cycle) ? new BigDecimal(plan.get("annual_price").toString())
+                : new BigDecimal(plan.get("monthly_price").toString());
+        jdbc.update("""
+                INSERT INTO billing_invoices (id, subscription_id, invoice_number, amount, currency, billing_period, status, notes)
+                VALUES (?, ?, ?, ?, ?, ?, 'PENDING_PAYMENT', ?)
+                """, "inv-" + UUID.randomUUID(), subscriptionId, "INV-" + (System.currentTimeMillis() % 100000000L),
+                price, plan.get("currency"), start + " to " + renewal, "Plan change to " + plan.get("name"));
+        auditService.record(actor, "Super Admin", null, "BILLING", "CHANGE_PLAN",
+                "SUBSCRIPTION", subscriptionId, "INFO", "Changed subscription to plan " + plan.get("name"), null, newPlanId);
+        return getSubscriptionSummary(subscriptionId);
+    }
+
+    @Transactional
+    public Map<String, Object> renewSubscription(String subscriptionId, String actor) {
+        List<Map<String, Object>> subs = jdbc.queryForList("""
+                SELECT s.*, p.name AS plan_name, p.monthly_price, p.annual_price, p.currency
+                FROM company_subscriptions s JOIN subscription_plans p ON p.id = s.plan_id WHERE s.id = ?
+                """, subscriptionId);
+        if (subs.isEmpty()) throw new ResourceNotFoundException("Subscription not found: " + subscriptionId);
+        Map<String, Object> s = subs.get(0);
+        String cycle = String.valueOf(s.get("billing_cycle"));
+        LocalDate newRenewal = "ANNUAL".equalsIgnoreCase(cycle) ? LocalDate.now().plusYears(1) : LocalDate.now().plusMonths(1);
+        jdbc.update("UPDATE company_subscriptions SET status = 'ACTIVE', renewal_date = ?, cancelled_at = NULL, updated_at = NOW() WHERE id = ?",
+                newRenewal, subscriptionId);
+        BigDecimal amount = "ANNUAL".equalsIgnoreCase(cycle)
+                ? new BigDecimal(s.get("annual_price").toString())
+                : new BigDecimal(s.get("monthly_price").toString());
+        jdbc.update("""
+                INSERT INTO billing_invoices (id, subscription_id, invoice_number, amount, currency, billing_period, status, notes)
+                VALUES (?, ?, ?, ?, ?, ?, 'PENDING_PAYMENT', 'Subscription renewal')
+                """, "inv-" + UUID.randomUUID(), subscriptionId, "INV-" + (System.currentTimeMillis() % 100000000L),
+                amount, s.get("currency"), LocalDate.now() + " to " + newRenewal);
+        auditService.record(actor, "Super Admin", null, "BILLING", "RENEW_SUBSCRIPTION",
+                "SUBSCRIPTION", subscriptionId, "INFO", "Renewed subscription until " + newRenewal, null, String.valueOf(newRenewal));
+        return getSubscriptionSummary(subscriptionId);
+    }
+
+    @Transactional
+    public Map<String, Object> cancelSubscription(String subscriptionId, String reason, String actor) {
+        List<Map<String, Object>> subs = jdbc.queryForList("SELECT id FROM company_subscriptions WHERE id = ?", subscriptionId);
+        if (subs.isEmpty()) throw new ResourceNotFoundException("Subscription not found: " + subscriptionId);
+        jdbc.update("UPDATE company_subscriptions SET status = 'CANCELLED', cancelled_at = NOW(), cancellation_reason = ?, updated_at = NOW() WHERE id = ?",
+                reason, subscriptionId);
+        auditService.record(actor, "Super Admin", null, "BILLING", "CANCEL_SUBSCRIPTION",
+                "SUBSCRIPTION", subscriptionId, "WARNING", "Cancelled subscription: " + reason, "ACTIVE", "CANCELLED");
+        return getSubscriptionSummary(subscriptionId);
+    }
+
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> listAllInvoices() {
+        return jdbc.queryForList("""
+                SELECT i.*, s.organization_name, p.name AS plan_name
+                FROM billing_invoices i
+                JOIN company_subscriptions s ON s.id = i.subscription_id
+                JOIN subscription_plans p ON p.id = s.plan_id
+                ORDER BY i.issued_at DESC LIMIT 200
+                """);
+    }
+
+    @Transactional
+    public Map<String, Object> markInvoicePaid(String invoiceId, String paymentReference, String methodLabel, String actor) {
+        List<Map<String, Object>> rows = jdbc.queryForList("SELECT id FROM billing_invoices WHERE id = ?", invoiceId);
+        if (rows.isEmpty()) throw new ResourceNotFoundException("Invoice not found: " + invoiceId);
+        jdbc.update("UPDATE billing_invoices SET status = 'PAID', payment_reference = ?, payment_method_label = ?, paid_at = NOW() WHERE id = ?",
+                paymentReference, methodLabel != null ? methodLabel : "External Reference", invoiceId);
+        auditService.record(actor, "Super Admin", null, "BILLING", "INVOICE_PAID",
+                "BILLING_INVOICE", invoiceId, "INFO", "Marked invoice paid with ref " + paymentReference, "PENDING_PAYMENT", "PAID");
+        return jdbc.queryForMap("SELECT * FROM billing_invoices WHERE id = ?", invoiceId);
+    }
+
+    @Transactional(readOnly = true)
+    public Map<String, Object> getSeatUsageReport() {
+        long activeUsers = userRepository.countByStatus("Active");
+        long inactiveUsers = userRepository.countByStatus("Suspended");
+        long activeOffices = officeRepository.countByStatus("Active");
+        List<Map<String, Object>> activeSubs = jdbc.queryForList("""
+                SELECT s.*, p.name AS plan_name, p.max_seats, p.max_offices, p.modules_included
+                FROM company_subscriptions s JOIN subscription_plans p ON p.id = s.plan_id
+                WHERE s.status = 'ACTIVE' ORDER BY s.updated_at DESC LIMIT 1
+                """);
+        Map<String, Object> res = new LinkedHashMap<>();
+        res.put("activeSeats", activeUsers);
+        res.put("inactiveSeats", inactiveUsers);
+        res.put("activeOffices", activeOffices);
+        res.put("paymentGatewayStatus", "PENDING_EXTERNAL_CONFIG");
+        if (!activeSubs.isEmpty()) {
+            Map<String, Object> sub = activeSubs.get(0);
+            int maxSeats = ((Number) sub.get("max_seats")).intValue();
+            res.put("planName", sub.get("plan_name"));
+            res.put("maxSeats", maxSeats);
+            res.put("maxOffices", sub.get("max_offices"));
+            res.put("modulesIncluded", sub.get("modules_included"));
+            res.put("renewalDate", String.valueOf(sub.get("renewal_date")));
+            res.put("seatUtilizationPercent", maxSeats <= 0 ? 0 : Math.min(100, Math.round((activeUsers * 100.0) / maxSeats)));
+        } else {
+            res.put("planName", "No Active Plan");
+            res.put("maxSeats", 0);
+            res.put("seatUtilizationPercent", 0);
+        }
+        return res;
+    }
+
+    @Transactional(readOnly = true)
+    public Map<String, Object> checkFeatureAccess(String moduleCode) {
+        Map<String, Object> seat = getSeatUsageReport();
+        String included = seat.get("modulesIncluded") != null ? String.valueOf(seat.get("modulesIncluded")) : "01-15";
+        boolean allowed = "ALL".equalsIgnoreCase(included) || "01-50".equalsIgnoreCase(included)
+                || included.toUpperCase(Locale.ROOT).contains(moduleCode.toUpperCase(Locale.ROOT));
+        return Map.of("module", moduleCode.toUpperCase(Locale.ROOT), "planName", seat.get("planName"),
+                "modulesIncluded", included, "allowed", allowed);
     }
 
     @Transactional

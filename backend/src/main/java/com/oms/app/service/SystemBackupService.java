@@ -109,6 +109,55 @@ public class SystemBackupService {
         return uptimeCheckRepository.save(check);
     }
 
+    @Transactional
+    public Map<String, Object> getSlaConfig() {
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList("SELECT * FROM sla_configurations LIMIT 1");
+        if (!rows.isEmpty()) return rows.get(0);
+        String id = "sla-default";
+        jdbcTemplate.update("""
+                INSERT INTO sla_configurations (id, target_uptime_percent, check_interval_seconds, storage_provider, retention_days, auto_backup_enabled, alert_on_downtime)
+                VALUES (?, 99.50, 300, 'POSTGRES_SNAPSHOT', 30, TRUE, TRUE)
+                """, id);
+        return jdbcTemplate.queryForMap("SELECT * FROM sla_configurations WHERE id = ?", id);
+    }
+
+    @Transactional
+    public Map<String, Object> updateSlaConfig(double targetUptimePercent, int checkIntervalSeconds,
+                                               String storageProvider, String storageBucket,
+                                               int retentionDays, boolean autoBackupEnabled,
+                                               boolean alertOnDowntime, String actor) {
+        Map<String, Object> cur = getSlaConfig();
+        String id = String.valueOf(cur.get("id"));
+        jdbcTemplate.update("""
+                UPDATE sla_configurations
+                SET target_uptime_percent = ?, check_interval_seconds = ?, storage_provider = ?,
+                    storage_bucket = ?, retention_days = ?, auto_backup_enabled = ?,
+                    alert_on_downtime = ?, updated_by = ?, updated_at = NOW()
+                WHERE id = ?
+                """, Math.max(50.0, Math.min(100.0, targetUptimePercent)),
+                Math.max(30, checkIntervalSeconds),
+                storageProvider != null && !storageProvider.isBlank() ? storageProvider.trim().toUpperCase(Locale.ROOT) : "POSTGRES_SNAPSHOT",
+                storageBucket != null && !storageBucket.isBlank() ? storageBucket.trim() : null,
+                Math.max(1, retentionDays), autoBackupEnabled, alertOnDowntime, actor, id);
+        auditService.record(actor, "Super Admin", null, "BACKUPS", "UPDATE_SLA_CONFIG",
+                "SLA_CONFIGURATION", id, "INFO", "Updated backup storage & SLA config (target=" + targetUptimePercent + "%)", null, storageProvider);
+        return jdbcTemplate.queryForMap("SELECT * FROM sla_configurations WHERE id = ?", id);
+    }
+
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> getDowntimeHistory() {
+        return jdbcTemplate.queryForList("SELECT * FROM uptime_checks WHERE UPPER(status) <> 'UP' ORDER BY checked_at DESC LIMIT 100");
+    }
+
+    @Transactional
+    public Map<String, Object> getHealthReport(int days) {
+        Map<String, Object> sla = new LinkedHashMap<>(getUptimeSlaReport(days));
+        sla.put("slaConfig", getSlaConfig());
+        sla.put("totalBackups", backupRepository.count());
+        sla.put("downtimeEvents", getDowntimeHistory());
+        return sla;
+    }
+
     @Transactional(readOnly = true)
     public Map<String, Object> getUptimeSlaReport(int days) {
         int safeDays = Math.max(1, Math.min(365, days));

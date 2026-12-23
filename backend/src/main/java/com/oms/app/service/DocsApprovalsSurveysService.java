@@ -1,10 +1,12 @@
 package com.oms.app.service;
 
+import com.oms.app.dto.MediaUploadResponse;
 import com.oms.app.exception.BadRequestException;
 import com.oms.app.exception.ResourceNotFoundException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -14,12 +16,39 @@ import java.util.*;
 public class DocsApprovalsSurveysService {
 
     private final JdbcTemplate jdbc;
+    private final CloudinaryService cloudinaryService;
+    private final AuditService auditService;
 
-    public DocsApprovalsSurveysService(JdbcTemplate jdbc) {
+    public DocsApprovalsSurveysService(JdbcTemplate jdbc, CloudinaryService cloudinaryService, AuditService auditService) {
         this.jdbc = jdbc;
+        this.cloudinaryService = cloudinaryService;
+        this.auditService = auditService;
     }
 
     // --- Module 33: Document Versioning & E-Signatures ---
+    @Transactional
+    public Map<String, Object> uploadDocumentVersion(String mediaFileId, MultipartFile file, String changeSummary, String actor) {
+        List<Map<String, Object>> files = jdbc.queryForList("SELECT id, folder, entity_type, entity_id FROM media_files WHERE id = ?", mediaFileId);
+        if (files.isEmpty()) throw new ResourceNotFoundException("Document not found: " + mediaFileId);
+        Map<String, Object> f = files.get(0);
+        String folder = f.get("folder") != null ? String.valueOf(f.get("folder")) : "oms/documents/versions";
+        MediaUploadResponse uploaded = cloudinaryService.uploadDocument(file, folder, "DOCUMENT_VERSION", mediaFileId, actor);
+        return createDocumentVersion(mediaFileId, uploaded.fileName(), uploaded.secureUrl(),
+                uploaded.publicId(), uploaded.fileSize(), changeSummary, actor);
+    }
+
+    @Transactional(readOnly = true)
+    public Map<String, Object> getDocumentDetails(String mediaFileId) {
+        List<Map<String, Object>> files = jdbc.queryForList("SELECT * FROM media_files WHERE id = ?", mediaFileId);
+        if (files.isEmpty()) throw new ResourceNotFoundException("Document not found: " + mediaFileId);
+        Map<String, Object> res = new LinkedHashMap<>(files.get(0));
+        res.put("versions", listDocumentVersions(mediaFileId));
+        res.put("signatures", listSignatureRequests(mediaFileId));
+        res.put("auditLogs", jdbc.queryForList(
+                "SELECT * FROM audit_logs WHERE entity_id = ? ORDER BY created_at DESC LIMIT 50", mediaFileId));
+        return res;
+    }
+
     @Transactional
     public Map<String, Object> createDocumentVersion(String mediaFileId, String fileName, String secureUrl,
                                                        String publicId, long fileSize, String changeSummary, String actor) {
@@ -33,6 +62,8 @@ public class DocsApprovalsSurveysService {
                 """, id, mediaFileId, nextVer, fileName.trim(), secureUrl.trim(), publicId, Math.max(0L, fileSize), changeSummary, actor);
         jdbc.update("UPDATE media_files SET version_number = ?, secure_url = ?, file_name = ? WHERE id = ?",
                 nextVer, secureUrl.trim(), fileName.trim(), mediaFileId);
+        auditService.record(actor, "USER", null, "DOCUMENTS", "NEW_VERSION",
+                "MEDIA_FILE", mediaFileId, "INFO", "Created version v" + nextVer + " (" + fileName + ")", "v" + (nextVer - 1), "v" + nextVer);
         return jdbc.queryForMap("SELECT * FROM document_versions WHERE id = ?", id);
     }
 
@@ -54,17 +85,28 @@ public class DocsApprovalsSurveysService {
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, id, mediaFileId, blankToNull(officeId), actor, signerEmail.trim().toLowerCase(Locale.ROOT),
                 signerName.trim(), prov, initialStatus, message, expiresAt);
+        auditService.record(actor, "USER", officeId, "SIGNATURES", "REQUEST_SIGNATURE",
+                "MEDIA_FILE", mediaFileId, "INFO", "Requested signature from " + signerEmail + " via " + prov, null, initialStatus);
         return jdbc.queryForMap("SELECT * FROM signature_requests WHERE id = ?", id);
     }
 
     @Transactional
     public Map<String, Object> updateSignatureStatus(String id, String status) {
-        List<Map<String, Object>> rows = jdbc.queryForList("SELECT id FROM signature_requests WHERE id = ?", id);
+        return updateSignatureStatus(id, status, "system");
+    }
+
+    @Transactional
+    public Map<String, Object> updateSignatureStatus(String id, String status, String actor) {
+        List<Map<String, Object>> rows = jdbc.queryForList("SELECT id, media_file_id, status FROM signature_requests WHERE id = ?", id);
         if (rows.isEmpty()) throw new ResourceNotFoundException("Signature request not found: " + id);
+        String oldStatus = String.valueOf(rows.get(0).get("status"));
+        String mediaFileId = String.valueOf(rows.get(0).get("media_file_id"));
         String norm = status.trim().toUpperCase(Locale.ROOT);
         boolean signed = "SIGNED".equals(norm);
         jdbc.update("UPDATE signature_requests SET status = ?, signed_at = CASE WHEN ? THEN NOW() ELSE signed_at END, updated_at = NOW() WHERE id = ?",
                 norm, signed, id);
+        auditService.record(actor, "USER", null, "SIGNATURES", "STATUS_CHANGE",
+                "MEDIA_FILE", mediaFileId, "INFO", "Signature request " + id + " changed to " + norm, oldStatus, norm);
         return jdbc.queryForMap("SELECT * FROM signature_requests WHERE id = ?", id);
     }
 

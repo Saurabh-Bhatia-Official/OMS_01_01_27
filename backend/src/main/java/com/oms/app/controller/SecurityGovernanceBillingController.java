@@ -66,6 +66,35 @@ public class SecurityGovernanceBillingController {
                         req.callbackUrl(), req.domainRestriction(), req.enabled(), auth.getName())));
     }
 
+    @GetMapping("/security/overview")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> securityOverview() {
+        return ResponseEntity.ok(ApiResponse.ok(service.getSecurityOverview()));
+    }
+
+    @PutMapping("/security/sso/{id}")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> updateSso(
+            @PathVariable String id, @Valid @RequestBody SsoReq req, Authentication auth) {
+        return ResponseEntity.ok(ApiResponse.ok("SSO provider updated",
+                service.updateSsoProvider(id, req.name(), req.providerType(), req.issuerUrl(), req.clientId(),
+                        req.callbackUrl(), req.domainRestriction(), req.enabled(), auth.getName())));
+    }
+
+    @DeleteMapping("/security/sso/{id}")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    public ResponseEntity<ApiResponse<Void>> deleteSso(@PathVariable String id, Authentication auth) {
+        service.deleteSsoProvider(id, auth.getName());
+        return ResponseEntity.ok(ApiResponse.ok("SSO provider deleted", null));
+    }
+
+    @DeleteMapping("/security/users/{userId}/sessions")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    public ResponseEntity<ApiResponse<Map<String, Integer>>> revokeAllSessions(@PathVariable String userId, Authentication auth) {
+        int count = service.revokeAllUserSessions(userId, auth.getName());
+        return ResponseEntity.ok(ApiResponse.ok("All user sessions revoked", Map.of("revokedCount", count)));
+    }
+
     @GetMapping("/security/sessions")
     @PreAuthorize("hasRole('SUPER_ADMIN')")
     public ResponseEntity<ApiResponse<List<Map<String, Object>>>> listSessions(@RequestParam(required = false) String userId) {
@@ -131,6 +160,68 @@ public class SecurityGovernanceBillingController {
     @PreAuthorize("hasRole('SUPER_ADMIN')")
     public ResponseEntity<ApiResponse<List<Map<String, Object>>>> listSubscriptions() {
         return ResponseEntity.ok(ApiResponse.ok(service.listSubscriptions()));
+    }
+
+    @PutMapping("/billing/plans/{id}")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> updatePlan(@PathVariable String id, @RequestBody Map<String, Object> body) {
+        return ResponseEntity.ok(ApiResponse.ok("Plan updated",
+                service.updatePlan(id,
+                        String.valueOf(body.getOrDefault("name", "Plan")),
+                        body.get("monthlyPrice") != null ? new BigDecimal(body.get("monthlyPrice").toString()) : BigDecimal.ZERO,
+                        body.get("annualPrice") != null ? new BigDecimal(body.get("annualPrice").toString()) : BigDecimal.ZERO,
+                        body.get("currency") != null ? String.valueOf(body.get("currency")) : "INR",
+                        body.get("maxSeats") instanceof Number n ? n.intValue() : 25,
+                        body.get("maxOffices") instanceof Number n ? n.intValue() : 1,
+                        body.get("modulesIncluded") != null ? String.valueOf(body.get("modulesIncluded")) : "01-15",
+                        !Boolean.FALSE.equals(body.get("active")))));
+    }
+
+    @PostMapping("/billing/subscriptions/{id}/change-plan")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> changePlan(
+            @PathVariable String id, @RequestBody Map<String, String> body, Authentication auth) {
+        return ResponseEntity.ok(ApiResponse.ok("Subscription plan updated",
+                service.changeSubscriptionPlan(id, body.get("planId"), body.get("billingCycle"), auth.getName())));
+    }
+
+    @PostMapping("/billing/subscriptions/{id}/renew")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> renewSub(@PathVariable String id, Authentication auth) {
+        return ResponseEntity.ok(ApiResponse.ok("Subscription renewed", service.renewSubscription(id, auth.getName())));
+    }
+
+    @PostMapping("/billing/subscriptions/{id}/cancel")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> cancelSub(
+            @PathVariable String id, @RequestBody(required = false) Map<String, String> body, Authentication auth) {
+        return ResponseEntity.ok(ApiResponse.ok("Subscription cancelled",
+                service.cancelSubscription(id, body != null ? body.get("reason") : "Admin requested", auth.getName())));
+    }
+
+    @GetMapping("/billing/invoices")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    public ResponseEntity<ApiResponse<List<Map<String, Object>>>> listInvoices() {
+        return ResponseEntity.ok(ApiResponse.ok(service.listAllInvoices()));
+    }
+
+    @PostMapping("/billing/invoices/{id}/mark-paid")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> markPaid(
+            @PathVariable String id, @RequestBody Map<String, String> body, Authentication auth) {
+        return ResponseEntity.ok(ApiResponse.ok("Invoice marked paid",
+                service.markInvoicePaid(id, body.getOrDefault("paymentReference", ""), body.get("paymentMethodLabel"), auth.getName())));
+    }
+
+    @GetMapping("/billing/seat-usage")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'OFFICE_ADMIN')")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> seatUsage() {
+        return ResponseEntity.ok(ApiResponse.ok(service.getSeatUsageReport()));
+    }
+
+    @GetMapping("/billing/feature-access")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> featureAccess(@RequestParam String module) {
+        return ResponseEntity.ok(ApiResponse.ok(service.checkFeatureAccess(module)));
     }
 
     @GetMapping("/billing/subscriptions/{id}")

@@ -5,6 +5,7 @@ import 'package:oms_frontend/core/services/api_client.dart';
 import 'package:oms_frontend/core/theme/app_theme.dart';
 import 'package:oms_frontend/providers/auth_provider.dart';
 import 'package:oms_frontend/providers/employee_provider.dart';
+import 'package:oms_frontend/providers/enterprise_provider.dart';
 import 'package:oms_frontend/providers/office_ops_provider.dart';
 import 'package:oms_frontend/providers/office_provider.dart';
 import 'package:oms_frontend/providers/user_provider.dart';
@@ -41,6 +42,7 @@ class _OmsAppState extends State<OmsApp> {
         ChangeNotifierProvider(create: (_) => UserProvider(_apiClient)),
         ChangeNotifierProvider(create: (_) => EmployeeProvider(_apiClient)),
         ChangeNotifierProvider(create: (_) => OfficeOpsProvider(_apiClient)),
+        ChangeNotifierProvider(create: (_) => EnterpriseProvider(_apiClient)),
       ],
       child: MaterialApp(
         title: AppConstants.appTitle,

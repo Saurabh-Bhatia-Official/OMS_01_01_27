@@ -44,10 +44,44 @@ public class SystemBackupController {
     @PostMapping("/{id}/restore")
     public ResponseEntity<ApiResponse<BackupRestoreResultDto>> restoreBackup(
             @PathVariable String id,
+            @RequestParam(defaultValue = "false") boolean confirmRestore,
             Authentication authentication) {
+        if (!confirmRestore) {
+            throw new com.oms.app.exception.BadRequestException(
+                    "Explicit administrator confirmation is required (pass confirmRestore=true) before restoring a backup.");
+        }
         return ResponseEntity.ok(ApiResponse.ok(
                 "Point-in-time snapshot restored",
                 backupService.restoreBackup(id, authentication.getName())));
+    }
+
+    @GetMapping("/sla-config")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> getSlaConfig() {
+        return ResponseEntity.ok(ApiResponse.ok(backupService.getSlaConfig()));
+    }
+
+    @PutMapping("/sla-config")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> updateSlaConfig(
+            @RequestBody Map<String, Object> body, Authentication auth) {
+        double target = body.get("targetUptimePercent") instanceof Number n ? n.doubleValue() : 99.5;
+        int interval = body.get("checkIntervalSeconds") instanceof Number n ? n.intValue() : 300;
+        String provider = body.get("storageProvider") != null ? String.valueOf(body.get("storageProvider")) : "POSTGRES_SNAPSHOT";
+        String bucket = body.get("storageBucket") != null ? String.valueOf(body.get("storageBucket")) : null;
+        int retention = body.get("retentionDays") instanceof Number n ? n.intValue() : 30;
+        boolean autoBackup = !Boolean.FALSE.equals(body.get("autoBackupEnabled"));
+        boolean alertDown = !Boolean.FALSE.equals(body.get("alertOnDowntime"));
+        return ResponseEntity.ok(ApiResponse.ok("SLA configuration updated",
+                backupService.updateSlaConfig(target, interval, provider, bucket, retention, autoBackup, alertDown, auth.getName())));
+    }
+
+    @GetMapping("/uptime/downtime")
+    public ResponseEntity<ApiResponse<List<Map<String, Object>>>> downtimeHistory() {
+        return ResponseEntity.ok(ApiResponse.ok(backupService.getDowntimeHistory()));
+    }
+
+    @GetMapping("/health-report")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> healthReport(@RequestParam(defaultValue = "30") int days) {
+        return ResponseEntity.ok(ApiResponse.ok(backupService.getHealthReport(days)));
     }
 
     @DeleteMapping("/purge")

@@ -120,6 +120,73 @@ public class EnterpriseAnalyticsIntegrationService {
         return jdbc.queryForMap("SELECT * FROM alert_logs WHERE id = ?", logId);
     }
 
+    @Transactional
+    public void deleteAlertRule(String ruleId, String actor) {
+        jdbc.update("DELETE FROM alert_rules WHERE id = ?", ruleId);
+        auditService.record(actor, "ADMIN", null, "ALERTS", "DELETE_RULE",
+                "ALERT_RULE", ruleId, "WARNING", "Deleted alert rule " + ruleId, ruleId, null);
+    }
+
+    @Transactional
+    public Map<String, Object> createAlertTemplate(String officeId, String name, String eventType, String channel,
+                                                   String subjectTemplate, String bodyTemplate, String actor) {
+        String id = "atp-" + UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO alert_templates (id, office_id, name, event_type, channel, subject_template, body_template, is_active, created_by)
+                VALUES (?, ?, ?, ?, ?, ?, ?, TRUE, ?)
+                """, id, blankToNull(officeId), name.trim(), eventType.trim().toUpperCase(Locale.ROOT),
+                channel != null ? channel.trim().toUpperCase(Locale.ROOT) : "IN_APP",
+                subjectTemplate.trim(), bodyTemplate.trim(), actor);
+        return jdbc.queryForMap("SELECT * FROM alert_templates WHERE id = ?", id);
+    }
+
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> listAlertTemplates() {
+        return jdbc.queryForList("SELECT * FROM alert_templates ORDER BY created_at DESC");
+    }
+
+    @Transactional
+    public void deleteAlertTemplate(String id) {
+        jdbc.update("DELETE FROM alert_templates WHERE id = ?", id);
+    }
+
+    @Transactional
+    public Map<String, Object> retryAlertLog(String logId) {
+        List<Map<String, Object>> rows = jdbc.queryForList("SELECT * FROM alert_logs WHERE id = ?", logId);
+        if (rows.isEmpty()) throw new ResourceNotFoundException("Alert log not found: " + logId);
+        Map<String, Object> log = rows.get(0);
+        String channel = String.valueOf(log.get("channel"));
+        String status;
+        String err = null;
+        if ("IN_APP".equalsIgnoreCase(channel)) {
+            notificationService.notify(null, null, String.valueOf(log.get("subject")),
+                    String.valueOf(log.get("body")), "ALERT", "ALERT_RETRY", logId);
+            status = "SENT";
+        } else {
+            status = "PENDING_CREDENTIALS";
+            err = "External " + channel + " provider credentials are not configured.";
+        }
+        jdbc.update("""
+                UPDATE alert_logs
+                SET delivery_status = ?, error_message = ?, retry_count = retry_count + 1, last_attempt_at = NOW()
+                WHERE id = ?
+                """, status, err, logId);
+        return jdbc.queryForMap("SELECT * FROM alert_logs WHERE id = ?", logId);
+    }
+
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> getAlertProviderStatus() {
+        return List.of(
+                Map.of("channel", "IN_APP", "configured", true, "status", "ACTIVE", "requiredEnv", List.of()),
+                Map.of("channel", "EMAIL", "configured", false, "status", "PENDING_EXTERNAL_CONFIG",
+                        "requiredEnv", List.of("SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASSWORD")),
+                Map.of("channel", "SMS", "configured", false, "status", "PENDING_EXTERNAL_CONFIG",
+                        "requiredEnv", List.of("SMS_PROVIDER_SID", "SMS_PROVIDER_TOKEN", "SMS_FROM_NUMBER")),
+                Map.of("channel", "PUSH", "configured", false, "status", "PENDING_EXTERNAL_CONFIG",
+                        "requiredEnv", List.of("FCM_PROJECT_ID", "FCM_SERVICE_ACCOUNT_JSON"))
+        );
+    }
+
     @Transactional(readOnly = true)
     public List<Map<String, Object>> listAlertLogs() {
         return jdbc.queryForList("SELECT * FROM alert_logs ORDER BY sent_at DESC LIMIT 200");
@@ -347,6 +414,11 @@ public class EnterpriseAnalyticsIntegrationService {
     // --- Module 43: REST API Keys & Calendar Integrations ---
     @Transactional
     public Map<String, Object> createApiKey(String name, String scopes, String officeId, String actor) {
+        return createApiKey(name, scopes, officeId, 60, actor);
+    }
+
+    @Transactional
+    public Map<String, Object> createApiKey(String name, String scopes, String officeId, int rateLimitPerMin, String actor) {
         byte[] bytes = new byte[24];
         RANDOM.nextBytes(bytes);
         String rawKey = "oms_live_" + HexFormat.of().formatHex(bytes);
@@ -354,22 +426,36 @@ public class EnterpriseAnalyticsIntegrationService {
         String hash = sha256(rawKey);
         String id = "key-" + UUID.randomUUID();
         jdbc.update("""
-                INSERT INTO api_keys (id, name, key_prefix, key_hash, scopes, office_id, created_by, is_active)
-                VALUES (?, ?, ?, ?, ?, ?, ?, TRUE)
+                INSERT INTO api_keys (id, name, key_prefix, key_hash, scopes, office_id, created_by, is_active, rate_limit_per_min, usage_count)
+                VALUES (?, ?, ?, ?, ?, ?, ?, TRUE, ?, 0)
                 """, id, name.trim(), prefix, hash,
                 scopes != null && !scopes.isBlank() ? scopes.trim().toUpperCase(Locale.ROOT) : "READ",
-                blankToNull(officeId), actor);
+                blankToNull(officeId), actor, Math.max(1, Math.min(10000, rateLimitPerMin)));
         auditService.record(actor, "ADMIN", officeId, "INTEGRATIONS", "CREATE_API_KEY",
                 "API_KEY", id, "WARNING", "Created API key " + name + " (" + prefix + "...)", null, prefix);
         Map<String, Object> res = new LinkedHashMap<>(jdbc.queryForMap(
-                "SELECT id, name, key_prefix, scopes, office_id, created_by, is_active, created_at FROM api_keys WHERE id = ?", id));
+                "SELECT id, name, key_prefix, scopes, office_id, created_by, is_active, rate_limit_per_min, usage_count, created_at FROM api_keys WHERE id = ?", id));
         res.put("apiKey", rawKey); // shown once on creation
         return res;
     }
 
     @Transactional(readOnly = true)
     public List<Map<String, Object>> listApiKeys() {
-        return jdbc.queryForList("SELECT id, name, key_prefix, scopes, office_id, created_by, is_active, expires_at, last_used_at, created_at FROM api_keys ORDER BY created_at DESC");
+        return jdbc.queryForList("SELECT id, name, key_prefix, scopes, office_id, created_by, is_active, rate_limit_per_min, usage_count, expires_at, last_used_at, created_at FROM api_keys ORDER BY created_at DESC");
+    }
+
+    @Transactional(readOnly = true)
+    public Map<String, Object> getApiUsageSummary() {
+        Map<String, Object> stats = jdbc.queryForMap("""
+                SELECT COUNT(*) AS total_requests,
+                       COALESCE(ROUND(AVG(response_time_ms)::numeric, 1), 0) AS avg_response_ms,
+                       COALESCE(SUM(CASE WHEN status_code >= 400 THEN 1 ELSE 0 END), 0) AS error_count
+                FROM api_request_logs
+                """);
+        Map<String, Object> res = new LinkedHashMap<>(stats);
+        res.put("activeKeys", jdbc.queryForObject("SELECT COUNT(*) FROM api_keys WHERE is_active = TRUE", Long.class));
+        res.put("recentLogs", jdbc.queryForList("SELECT * FROM api_request_logs ORDER BY requested_at DESC LIMIT 50"));
+        return res;
     }
 
     @Transactional
@@ -377,6 +463,33 @@ public class EnterpriseAnalyticsIntegrationService {
         jdbc.update("UPDATE api_keys SET is_active = FALSE WHERE id = ?", id);
         auditService.record(actor, "ADMIN", null, "INTEGRATIONS", "REVOKE_API_KEY",
                 "API_KEY", id, "WARNING", "Revoked API key " + id, "active", "revoked");
+    }
+
+    @Transactional
+    public Map<String, Object> syncCalendarIntegration(String id) {
+        List<Map<String, Object>> rows = jdbc.queryForList("SELECT * FROM calendar_integrations WHERE id = ?", id);
+        if (rows.isEmpty()) throw new ResourceNotFoundException("Calendar integration not found: " + id);
+        Map<String, Object> cal = rows.get(0);
+        String prov = String.valueOf(cal.get("provider"));
+        String err = prov + " OAuth 2.0 credentials are not configured; cannot execute live sync.";
+        jdbc.update("UPDATE calendar_integrations SET sync_status = 'PENDING_EXTERNAL_CONFIG', last_error = ?, updated_at = NOW() WHERE id = ?", err, id);
+        return jdbc.queryForMap("SELECT * FROM calendar_integrations WHERE id = ?", id);
+    }
+
+    @Transactional
+    public void deleteCalendarIntegration(String id) {
+        jdbc.update("DELETE FROM calendar_integrations WHERE id = ?", id);
+    }
+
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> getCalendarProvidersStatus() {
+        return List.of(
+                Map.of("provider", "GOOGLE_CALENDAR", "configured", false, "status", "PENDING_EXTERNAL_CONFIG",
+                        "requiredEnv", List.of("GOOGLE_CALENDAR_CLIENT_ID", "GOOGLE_CALENDAR_CLIENT_SECRET", "GOOGLE_CALENDAR_REDIRECT_URI")),
+                Map.of("provider", "OUTLOOK_CALENDAR", "configured", false, "status", "PENDING_EXTERNAL_CONFIG",
+                        "requiredEnv", List.of("OUTLOOK_CLIENT_ID", "OUTLOOK_CLIENT_SECRET", "OUTLOOK_TENANT_ID", "OUTLOOK_REDIRECT_URI")),
+                Map.of("provider", "ICS_FEED", "configured", true, "status", "ACTIVE", "requiredEnv", List.of())
+        );
     }
 
     @Transactional

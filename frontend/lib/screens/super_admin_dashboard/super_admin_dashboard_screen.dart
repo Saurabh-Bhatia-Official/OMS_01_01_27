@@ -7,6 +7,13 @@ import 'package:oms_frontend/providers/office_ops_provider.dart';
 import 'package:oms_frontend/providers/office_provider.dart';
 import 'package:oms_frontend/providers/user_provider.dart';
 import 'package:oms_frontend/screens/employees/employees_screen.dart';
+import 'package:oms_frontend/screens/enterprise/alerts_channels_view.dart';
+import 'package:oms_frontend/screens/enterprise/api_calendar_view.dart';
+import 'package:oms_frontend/screens/enterprise/backup_sla_view.dart';
+import 'package:oms_frontend/screens/enterprise/doc_versioning_esign_view.dart';
+import 'package:oms_frontend/screens/enterprise/geo_biometric_view.dart';
+import 'package:oms_frontend/screens/enterprise/security_sso_view.dart';
+import 'package:oms_frontend/screens/enterprise/subscription_billing_view.dart';
 import 'package:oms_frontend/screens/office_ops/office_ops_views.dart';
 import 'package:oms_frontend/screens/offices/offices_screen.dart';
 import 'package:oms_frontend/screens/reports/reports_screen.dart';
@@ -106,6 +113,41 @@ class _SuperAdminDashboardScreenState extends State<SuperAdminDashboardScreen> {
       icon: Icons.event_note_outlined,
       selectedIcon: Icons.event_note_rounded,
     ),
+    SidebarItem(
+      label: 'Geo & Biometric',
+      icon: Icons.fmd_good_outlined,
+      selectedIcon: Icons.fmd_good_rounded,
+    ),
+    SidebarItem(
+      label: 'Doc Versions & E-Sign',
+      icon: Icons.history_edu_outlined,
+      selectedIcon: Icons.history_edu_rounded,
+    ),
+    SidebarItem(
+      label: 'Multi-Channel Alerts',
+      icon: Icons.notifications_active_outlined,
+      selectedIcon: Icons.notifications_active_rounded,
+    ),
+    SidebarItem(
+      label: 'API & Calendar',
+      icon: Icons.integration_instructions_outlined,
+      selectedIcon: Icons.integration_instructions_rounded,
+    ),
+    SidebarItem(
+      label: 'Security & SSO',
+      icon: Icons.shield_outlined,
+      selectedIcon: Icons.shield_rounded,
+    ),
+    SidebarItem(
+      label: 'Backups & SLA',
+      icon: Icons.backup_outlined,
+      selectedIcon: Icons.backup_rounded,
+    ),
+    SidebarItem(
+      label: 'Subscription & Billing',
+      icon: Icons.payments_outlined,
+      selectedIcon: Icons.payments_rounded,
+    ),
   ];
 
   Future<void> _handleLogout() async {
@@ -162,6 +204,13 @@ class _SuperAdminDashboardScreenState extends State<SuperAdminDashboardScreen> {
       ('Leave Management', 'Review leave requests and balances'),
       ('Task Management', 'Assign and track organizational tasks'),
       ('Meetings / Shifts', 'Schedule meetings and manage shift rosters'),
+      ('Geo-Fenced & Biometric Attendance', 'GPS geofence zones, check-in verification & biometric devices'),
+      ('Document Versioning & E-Signatures', 'Revision history, Cloudinary versions & signature workflows'),
+      ('Automated Multi-Channel Alerts', 'In-app, email, SMS & push rules, templates & delivery retries'),
+      ('REST API & Calendar Integrations', 'API keys, rate limits, usage logs & calendar synchronization'),
+      ('Enterprise Security & SSO Controls', 'Policies, OIDC/SAML2 providers, sessions & audit logs'),
+      ('System Backup, Recovery & Uptime SLA', 'Snapshots, SHA-256 verify, confirmed restore & SLA reports'),
+      ('Subscription, Licensing & Seat Billing', 'Plans, seat limits, renewals, cancellations & invoices'),
     ];
 
     return Scaffold(
@@ -235,6 +284,20 @@ class _SuperAdminDashboardScreenState extends State<SuperAdminDashboardScreen> {
             const ShiftsRosterModuleView(isAdmin: true),
           ],
         );
+      case 12:
+        return GeoBiometricView(isAdmin: true, officeId: activeOfficeId);
+      case 13:
+        return DocVersioningEsignView(officeId: activeOfficeId);
+      case 14:
+        return const AlertsChannelsView();
+      case 15:
+        return ApiCalendarView(officeId: activeOfficeId);
+      case 16:
+        return const SecuritySsoView();
+      case 17:
+        return const BackupSlaView();
+      case 18:
+        return const SubscriptionBillingView();
       default:
         return _SuperAdminOverview(
           onNavigateSection: _selectSection,

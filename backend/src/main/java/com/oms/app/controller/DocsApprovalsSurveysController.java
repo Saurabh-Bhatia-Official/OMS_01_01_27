@@ -5,10 +5,12 @@ import com.oms.app.service.DocsApprovalsSurveysService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -32,6 +34,22 @@ public class DocsApprovalsSurveysController {
     public record SurveyReq(String officeId, @NotBlank String title, String description, boolean anonymous, LocalDate closesAt, List<Map<String, Object>> questions) {}
 
     // --- Module 33: Document Versioning & E-Signatures ---
+    @GetMapping("/documents/{mediaFileId}/details")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> getDocumentDetails(@PathVariable String mediaFileId) {
+        return ResponseEntity.ok(ApiResponse.ok(service.getDocumentDetails(mediaFileId)));
+    }
+
+    @PostMapping(value = "/documents/{mediaFileId}/versions/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'OFFICE_ADMIN', 'MANAGER')")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> uploadVersion(
+            @PathVariable String mediaFileId,
+            @RequestPart("file") MultipartFile file,
+            @RequestParam(required = false, defaultValue = "Uploaded new version") String changeSummary,
+            Authentication auth) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.ok("New document version uploaded",
+                service.uploadDocumentVersion(mediaFileId, file, changeSummary, auth.getName())));
+    }
+
     @PostMapping("/documents/{mediaFileId}/versions")
     @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'OFFICE_ADMIN', 'MANAGER')")
     public ResponseEntity<ApiResponse<Map<String, Object>>> createVersion(
@@ -60,9 +78,9 @@ public class DocsApprovalsSurveysController {
 
     @PatchMapping("/signatures/{id}/status")
     public ResponseEntity<ApiResponse<Map<String, Object>>> updateSignatureStatus(
-            @PathVariable String id, @RequestBody Map<String, String> body) {
+            @PathVariable String id, @RequestBody Map<String, String> body, Authentication auth) {
         return ResponseEntity.ok(ApiResponse.ok("Signature status updated",
-                service.updateSignatureStatus(id, body.getOrDefault("status", "SIGNED"))));
+                service.updateSignatureStatus(id, body.getOrDefault("status", "SIGNED"), auth != null ? auth.getName() : "system")));
     }
 
     // --- Module 34: Multi-Level Approval Workflows ---
