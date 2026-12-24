@@ -220,7 +220,7 @@ class _AssetsInventoryViewState extends State<AssetsInventoryView> {
                       title: Text('${a['asset_tag']} • ${a['name']}',
                           style: const TextStyle(fontWeight: FontWeight.w600)),
                       subtitle: Text(
-                          '${a['category']} • S/N: ${a['serial_number'] ?? '-'} • Assigned: ${a['assigned_to_employee_id'] ?? 'Unassigned'}'),
+                          '${a['category']} • S/N: ${a['serial_number'] ?? '-'} • Assigned: ${a['assigned_employee_id'] ?? a['assigned_to_employee_id'] ?? 'Unassigned'}'),
                       trailing: Wrap(
                         spacing: 8,
                         crossAxisAlignment: WrapCrossAlignment.center,

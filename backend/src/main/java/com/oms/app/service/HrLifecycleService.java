@@ -112,9 +112,9 @@ public class HrLifecycleService {
         String employeeId = String.valueOf(cur.get("employee_id"));
         if (asset) {
             jdbc.update("""
-                    UPDATE assets
-                    SET status = 'Available', assigned_to_employee_id = NULL, assigned_at = NULL, updated_at = NOW()
-                    WHERE assigned_to_employee_id = ?
+                    UPDATE office_assets
+                    SET status = 'Available', assigned_employee_id = NULL, updated_at = NOW()
+                    WHERE assigned_employee_id = ?
                     """, employeeId);
         }
         if (it) {

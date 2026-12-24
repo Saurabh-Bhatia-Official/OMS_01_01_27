@@ -20,7 +20,7 @@ ALTER TABLE payslips ADD COLUMN IF NOT EXISTS overtime_pay NUMERIC(14,2) NOT NUL
 ALTER TABLE payslips ADD COLUMN IF NOT EXISTS bonus_amount NUMERIC(14,2) NOT NULL DEFAULT 0.00;
 ALTER TABLE payslips ADD COLUMN IF NOT EXISTS statutory_rule_id VARCHAR(64);
 
-ALTER TABLE helpdesk_tickets ADD COLUMN IF NOT EXISTS asset_id VARCHAR(64) REFERENCES assets(id) ON DELETE SET NULL;
+ALTER TABLE helpdesk_tickets ADD COLUMN IF NOT EXISTS asset_id VARCHAR(64) REFERENCES office_assets(id) ON DELETE SET NULL;
 
 CREATE INDEX IF NOT EXISTS idx_statutory_rules_office ON payroll_statutory_rules(office_id, is_active);
 CREATE INDEX IF NOT EXISTS idx_helpdesk_asset ON helpdesk_tickets(asset_id);
