@@ -191,6 +191,7 @@ com\oms\app\controller\DeskSupplyFacilityController$DeskReq.class
 com\oms\app\dto\ReportDtos.class
 com\oms\app\controller\HrLifecycleController$ClearanceReq.class
 com\oms\app\controller\RbacController$CreateRoleRequest.class
+com\oms\app\controller\PayrollExpenseController$StatutoryRuleReq.class
 com\oms\app\exception\ResourceNotFoundException.class
 com\oms\app\service\integration\AlertChannelProvider.class
 com\oms\app\model\BiometricDevice.class

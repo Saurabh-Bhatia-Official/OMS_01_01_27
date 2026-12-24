@@ -24,6 +24,59 @@ public class PayrollExpenseService {
     }
 
     // --- Module 25: Payroll Processing & Salary Structures ---
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> listStatutoryRules(String officeId) {
+        if (officeId != null && !officeId.isBlank()) {
+            return jdbc.queryForList(
+                    "SELECT * FROM payroll_statutory_rules WHERE (office_id = ? OR office_id IS NULL) AND is_active = TRUE ORDER BY updated_at DESC",
+                    officeId);
+        }
+        return jdbc.queryForList("SELECT * FROM payroll_statutory_rules ORDER BY updated_at DESC");
+    }
+
+    @Transactional
+    public Map<String, Object> upsertStatutoryRule(String id, String officeId, String jurisdiction, String ruleName,
+                                                   BigDecimal pfRatePercent, BigDecimal professionalTaxFlat,
+                                                   BigDecimal taxRatePercent, BigDecimal overtimeHourlyRate,
+                                                   Integer standardWorkDays, String actor) {
+        if (jurisdiction == null || jurisdiction.isBlank() || ruleName == null || ruleName.isBlank()) {
+            throw new BadRequestException("Jurisdiction and rule name are required.");
+        }
+        int workDays = (standardWorkDays != null && standardWorkDays > 0 && standardWorkDays <= 31) ? standardWorkDays : 22;
+        String resolvedId = (id != null && !id.isBlank()) ? id : "stat-" + UUID.randomUUID();
+        List<Map<String, Object>> existing = jdbc.queryForList("SELECT id FROM payroll_statutory_rules WHERE id = ?", resolvedId);
+        if (existing.isEmpty()) {
+            jdbc.update("""
+                    INSERT INTO payroll_statutory_rules
+                        (id, office_id, jurisdiction, rule_name, pf_rate_percent, professional_tax_flat,
+                         tax_rate_percent, overtime_hourly_rate, standard_work_days_per_month, is_active)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, TRUE)
+                    """, resolvedId, (officeId != null && !officeId.isBlank()) ? officeId : null,
+                    jurisdiction.trim(), ruleName.trim(), nz(pfRatePercent), nz(professionalTaxFlat),
+                    nz(taxRatePercent), nz(overtimeHourlyRate), workDays);
+        } else {
+            jdbc.update("""
+                    UPDATE payroll_statutory_rules
+                    SET office_id = ?, jurisdiction = ?, rule_name = ?, pf_rate_percent = ?, professional_tax_flat = ?,
+                        tax_rate_percent = ?, overtime_hourly_rate = ?, standard_work_days_per_month = ?, updated_at = NOW()
+                    WHERE id = ?
+                    """, (officeId != null && !officeId.isBlank()) ? officeId : null,
+                    jurisdiction.trim(), ruleName.trim(), nz(pfRatePercent), nz(professionalTaxFlat),
+                    nz(taxRatePercent), nz(overtimeHourlyRate), workDays, resolvedId);
+        }
+        auditService.record(actor, "ADMIN", officeId, "PAYROLL", "UPSERT_STATUTORY_RULE",
+                "STATUTORY_RULE", resolvedId, "INFO", "Configured statutory rule " + jurisdiction + " - " + ruleName, null, null);
+        return jdbc.queryForMap("SELECT * FROM payroll_statutory_rules WHERE id = ?", resolvedId);
+    }
+
+    @Transactional
+    public void deleteStatutoryRule(String id, String actor) {
+        int updated = jdbc.update("UPDATE payroll_statutory_rules SET is_active = FALSE, updated_at = NOW() WHERE id = ?", id);
+        if (updated == 0) throw new ResourceNotFoundException("Statutory rule not found: " + id);
+        auditService.record(actor, "ADMIN", null, "PAYROLL", "DELETE_STATUTORY_RULE",
+                "STATUTORY_RULE", id, "WARNING", "Deactivated statutory rule " + id, null, null);
+    }
+
     @Transactional
     public Map<String, Object> upsertSalaryStructure(String employeeId, String officeId, String currency,
                                                      BigDecimal basic, BigDecimal hra, BigDecimal specialAllowance,
@@ -69,6 +122,12 @@ public class PayrollExpenseService {
 
     @Transactional
     public Map<String, Object> runPayroll(String officeId, String payrollMonth, String actor) {
+        return runPayroll(officeId, payrollMonth, null, BigDecimal.ZERO, actor);
+    }
+
+    @Transactional
+    public Map<String, Object> runPayroll(String officeId, String payrollMonth, String statutoryRuleId,
+                                          BigDecimal defaultBonus, String actor) {
         if (!payrollMonth.matches("^\\d{4}-\\d{2}$")) {
             throw new BadRequestException("Payroll month must be in YYYY-MM format.");
         }
@@ -82,6 +141,25 @@ public class PayrollExpenseService {
             throw new BadRequestException("No salary structures configured for this office.");
         }
 
+        // Resolve configurable jurisdiction-specific statutory rule (no hardcoded tax rates)
+        Map<String, Object> rule = null;
+        if (statutoryRuleId != null && !statutoryRuleId.isBlank()) {
+            List<Map<String, Object>> rules = jdbc.queryForList(
+                    "SELECT * FROM payroll_statutory_rules WHERE id = ? AND is_active = TRUE", statutoryRuleId);
+            if (!rules.isEmpty()) rule = rules.get(0);
+        } else {
+            List<Map<String, Object>> rules = jdbc.queryForList(
+                    "SELECT * FROM payroll_statutory_rules WHERE office_id = ? AND is_active = TRUE ORDER BY updated_at DESC LIMIT 1", officeId);
+            if (!rules.isEmpty()) rule = rules.get(0);
+        }
+
+        BigDecimal pfRate = rule != null ? toBd(rule.get("pf_rate_percent")) : BigDecimal.ZERO;
+        BigDecimal ptFlat = rule != null ? toBd(rule.get("professional_tax_flat")) : BigDecimal.ZERO;
+        BigDecimal taxRate = rule != null ? toBd(rule.get("tax_rate_percent")) : BigDecimal.ZERO;
+        BigDecimal otHourlyRate = rule != null ? toBd(rule.get("overtime_hourly_rate")) : BigDecimal.ZERO;
+        int stdWorkDays = (rule != null && rule.get("standard_work_days_per_month") instanceof Number n) ? Math.max(1, n.intValue()) : 22;
+        String resolvedRuleId = rule != null ? String.valueOf(rule.get("id")) : null;
+
         String runId = "prn-" + UUID.randomUUID();
         jdbc.update("INSERT INTO payroll_runs (id, office_id, payroll_month, total_employees, total_gross, total_deductions, total_net, status, processed_by) VALUES (?, ?, ?, 0, 0, 0, 0, 'Processed', ?)",
                 runId, officeId, payrollMonth, actor);
@@ -89,24 +167,46 @@ public class PayrollExpenseService {
         BigDecimal totalGross = BigDecimal.ZERO;
         BigDecimal totalDed = BigDecimal.ZERO;
         BigDecimal totalNet = BigDecimal.ZERO;
+        BigDecimal bonus = nz(defaultBonus);
 
         for (Map<String, Object> s : structures) {
+            String empId = String.valueOf(s.get("employee_id"));
             BigDecimal basic = toBd(s.get("basic_salary"));
             BigDecimal allowances = toBd(s.get("hra")).add(toBd(s.get("special_allowance"))).add(toBd(s.get("transport_allowance")));
-            BigDecimal gross = basic.add(allowances);
-            BigDecimal baseDed = toBd(s.get("pf_deduction")).add(toBd(s.get("tax_deduction"))).add(toBd(s.get("other_deductions")));
-            BigDecimal net = gross.subtract(baseDed).max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP);
+
+            // Attendance & Timesheet integration for the payrollMonth (YYYY-MM)
+            int unpaidLeaveDays = countUnpaidAbsentDays(empId, payrollMonth);
+            BigDecimal overtimeHours = sumOvertimeHours(empId, payrollMonth);
+            BigDecimal overtimePay = overtimeHours.multiply(otHourlyRate).setScale(2, RoundingMode.HALF_UP);
+
+            BigDecimal gross = basic.add(allowances).add(overtimePay).add(bonus);
+            BigDecimal leaveDeduction = unpaidLeaveDays > 0
+                    ? basic.add(allowances).divide(BigDecimal.valueOf(stdWorkDays), 2, RoundingMode.HALF_UP)
+                            .multiply(BigDecimal.valueOf(unpaidLeaveDays)).setScale(2, RoundingMode.HALF_UP)
+                    : BigDecimal.ZERO;
+
+            // Use configurable statutory rule if present, otherwise fall back to employee salary structure overrides
+            BigDecimal pf = rule != null
+                    ? basic.multiply(pfRate).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP)
+                    : toBd(s.get("pf_deduction"));
+            BigDecimal tax = rule != null
+                    ? gross.multiply(taxRate).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP).add(ptFlat)
+                    : toBd(s.get("tax_deduction"));
+            BigDecimal totalEmpDed = pf.add(tax).add(toBd(s.get("other_deductions"))).add(leaveDeduction);
+            BigDecimal net = gross.subtract(totalEmpDed).max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP);
 
             String psId = "psl-" + UUID.randomUUID();
             jdbc.update("""
                     INSERT INTO payslips (id, payroll_run_id, employee_id, office_id, payroll_month,
-                        basic_salary, allowances, gross_salary, deductions, net_salary, unpaid_leave_days, leave_deduction, status)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 'Generated')
-                    """, psId, runId, s.get("employee_id"), officeId, payrollMonth,
-                    basic, allowances, gross, baseDed, net);
+                        basic_salary, allowances, gross_salary, deductions, net_salary,
+                        unpaid_leave_days, leave_deduction, overtime_hours, overtime_pay, bonus_amount, statutory_rule_id, status)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Generated')
+                    """, psId, runId, empId, officeId, payrollMonth,
+                    basic, allowances, gross, totalEmpDed, net,
+                    unpaidLeaveDays, leaveDeduction, overtimeHours, overtimePay, bonus, resolvedRuleId);
 
             totalGross = totalGross.add(gross);
-            totalDed = totalDed.add(baseDed);
+            totalDed = totalDed.add(totalEmpDed);
             totalNet = totalNet.add(net);
         }
 
@@ -115,6 +215,32 @@ public class PayrollExpenseService {
         auditService.record(actor, "ADMIN", officeId, "PAYROLL", "RUN_PAYROLL",
                 "PAYROLL_RUN", runId, "CRITICAL", "Generated payroll run " + payrollMonth + " for " + structures.size() + " employee(s)", null, String.valueOf(totalNet));
         return jdbc.queryForMap("SELECT * FROM payroll_runs WHERE id = ?", runId);
+    }
+
+    private int countUnpaidAbsentDays(String employeeId, String payrollMonth) {
+        try {
+            Integer cnt = jdbc.queryForObject("""
+                    SELECT COUNT(*) FROM attendance_records ar
+                    JOIN employees e ON LOWER(e.email) = LOWER((SELECT email FROM users u WHERE u.id = ar.user_id))
+                    WHERE e.id = ? AND TO_CHAR(ar.work_date, 'YYYY-MM') = ? AND LOWER(ar.status) = 'absent'
+                    """, Integer.class, employeeId, payrollMonth);
+            return cnt != null ? cnt : 0;
+        } catch (Exception ignored) {
+            return 0;
+        }
+    }
+
+    private BigDecimal sumOvertimeHours(String employeeId, String payrollMonth) {
+        try {
+            BigDecimal sum = jdbc.queryForObject("""
+                    SELECT COALESCE(SUM(GREATEST(t.hours_logged - 8, 0)), 0) FROM timesheets t
+                    JOIN employees e ON LOWER(e.email) = LOWER((SELECT email FROM users u WHERE u.id = t.user_id))
+                    WHERE e.id = ? AND TO_CHAR(t.work_date, 'YYYY-MM') = ? AND LOWER(t.status) = 'approved'
+                    """, BigDecimal.class, employeeId, payrollMonth);
+            return sum != null ? sum : BigDecimal.ZERO;
+        } catch (Exception ignored) {
+            return BigDecimal.ZERO;
+        }
     }
 
     @Transactional

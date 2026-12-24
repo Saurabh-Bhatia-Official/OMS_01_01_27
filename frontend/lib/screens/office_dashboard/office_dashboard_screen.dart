@@ -8,7 +8,26 @@ import 'package:oms_frontend/providers/employee_provider.dart';
 import 'package:oms_frontend/providers/office_ops_provider.dart';
 import 'package:oms_frontend/providers/office_provider.dart';
 import 'package:oms_frontend/screens/employees/employees_screen.dart';
+import 'package:oms_frontend/screens/enterprise/approvals_workflow_view.dart';
+import 'package:oms_frontend/screens/enterprise/desks_booking_view.dart';
+import 'package:oms_frontend/screens/enterprise/doc_versioning_esign_view.dart';
+import 'package:oms_frontend/screens/enterprise/expenses_view.dart';
+import 'package:oms_frontend/screens/enterprise/facilities_vendors_view.dart';
 import 'package:oms_frontend/screens/enterprise/geo_biometric_view.dart';
+import 'package:oms_frontend/screens/enterprise/helpdesk_view.dart';
+import 'package:oms_frontend/screens/enterprise/leave_policies_view.dart';
+import 'package:oms_frontend/screens/enterprise/offline_sync_view.dart';
+import 'package:oms_frontend/screens/enterprise/onboarding_offboarding_view.dart';
+import 'package:oms_frontend/screens/enterprise/org_chart_view.dart';
+import 'package:oms_frontend/screens/enterprise/payroll_view.dart';
+import 'package:oms_frontend/screens/enterprise/performance_okrs_view.dart';
+import 'package:oms_frontend/screens/enterprise/projects_sprints_view.dart';
+import 'package:oms_frontend/screens/enterprise/remote_work_view.dart';
+import 'package:oms_frontend/screens/enterprise/supplies_pantry_view.dart';
+import 'package:oms_frontend/screens/enterprise/surveys_engagement_view.dart';
+import 'package:oms_frontend/screens/enterprise/timesheets_view.dart';
+import 'package:oms_frontend/screens/enterprise/training_compliance_view.dart';
+import 'package:oms_frontend/screens/enterprise/travel_fleet_view.dart';
 import 'package:oms_frontend/screens/office_ops/office_ops_views.dart';
 import 'package:oms_frontend/screens/settings/settings_screen.dart';
 import 'package:oms_frontend/widgets/app_header.dart';
@@ -81,6 +100,101 @@ class _OfficeDashboardScreenState extends State<OfficeDashboardScreen> {
       icon: Icons.settings_outlined,
       selectedIcon: Icons.settings_rounded,
     ),
+    SidebarItem(
+      label: 'Remote & Hybrid Work',
+      icon: Icons.home_work_outlined,
+      selectedIcon: Icons.home_work_rounded,
+    ),
+    SidebarItem(
+      label: 'Leave Policies',
+      icon: Icons.policy_outlined,
+      selectedIcon: Icons.policy_rounded,
+    ),
+    SidebarItem(
+      label: 'Projects & Sprints',
+      icon: Icons.view_kanban_outlined,
+      selectedIcon: Icons.view_kanban_rounded,
+    ),
+    SidebarItem(
+      label: 'Timesheets',
+      icon: Icons.access_time_outlined,
+      selectedIcon: Icons.access_time_filled_rounded,
+    ),
+    SidebarItem(
+      label: 'Onboarding',
+      icon: Icons.how_to_reg_outlined,
+      selectedIcon: Icons.how_to_reg_rounded,
+    ),
+    SidebarItem(
+      label: 'Performance & OKRs',
+      icon: Icons.track_changes_outlined,
+      selectedIcon: Icons.track_changes_rounded,
+    ),
+    SidebarItem(
+      label: 'Training',
+      icon: Icons.school_outlined,
+      selectedIcon: Icons.school_rounded,
+    ),
+    SidebarItem(
+      label: 'My Payslips',
+      icon: Icons.account_balance_wallet_outlined,
+      selectedIcon: Icons.account_balance_wallet_rounded,
+    ),
+    SidebarItem(
+      label: 'My Expenses',
+      icon: Icons.receipt_long_outlined,
+      selectedIcon: Icons.receipt_long_rounded,
+    ),
+    SidebarItem(
+      label: 'Helpdesk',
+      icon: Icons.support_agent_outlined,
+      selectedIcon: Icons.support_agent_rounded,
+    ),
+    SidebarItem(
+      label: 'Desks & Rooms',
+      icon: Icons.meeting_room_outlined,
+      selectedIcon: Icons.meeting_room_rounded,
+    ),
+    SidebarItem(
+      label: 'Supplies & Pantry',
+      icon: Icons.inventory_2_outlined,
+      selectedIcon: Icons.inventory_2_rounded,
+    ),
+    SidebarItem(
+      label: 'Facilities',
+      icon: Icons.build_outlined,
+      selectedIcon: Icons.build_rounded,
+    ),
+    SidebarItem(
+      label: 'Docs & E-Sign',
+      icon: Icons.history_edu_outlined,
+      selectedIcon: Icons.history_edu_rounded,
+    ),
+    SidebarItem(
+      label: 'Approvals',
+      icon: Icons.account_tree_outlined,
+      selectedIcon: Icons.account_tree_rounded,
+    ),
+    SidebarItem(
+      label: 'Pulse Surveys',
+      icon: Icons.poll_outlined,
+      selectedIcon: Icons.poll_rounded,
+    ),
+    SidebarItem(
+      label: 'Org Chart',
+      icon: Icons.hub_outlined,
+      selectedIcon: Icons.hub_rounded,
+    ),
+    SidebarItem(
+      label: 'Business Travel',
+      icon: Icons.flight_takeoff_outlined,
+      selectedIcon: Icons.flight_takeoff_rounded,
+    ),
+    SidebarItem(
+      label: 'Offline Sync',
+      icon: Icons.sync_outlined,
+      selectedIcon: Icons.sync_rounded,
+    ),
   ];
 
   @override
@@ -146,6 +260,25 @@ class _OfficeDashboardScreenState extends State<OfficeDashboardScreen> {
       ('Shifts & Team', 'Office employees and shift schedules'),
       ('Notices', 'Organization announcements'),
       ('Settings', 'Account and workspace preferences'),
+      ('Remote & Hybrid Work', 'WFH requests & hybrid schedules'),
+      ('Leave Policies & Accruals', 'Accrual ledger & leave rules'),
+      ('Projects & Sprints', 'Project boards & sprint tasks'),
+      ('Timesheets', 'Log daily & project work hours'),
+      ('My Onboarding', 'Joining checklists & tasks'),
+      ('Performance & OKRs', 'Goals, OKRs & appraisals'),
+      ('Training & Compliance', 'Enrolled courses & assessments'),
+      ('My Payslips', 'Monthly salary & payslip history'),
+      ('Expenses & Claims', 'Submit & track reimbursements'),
+      ('IT Helpdesk', 'Raise and track support tickets'),
+      ('Desks & Rooms', 'Book hot desks & meeting rooms'),
+      ('Supplies & Pantry', 'Request office & pantry supplies'),
+      ('Facility Maintenance', 'Report office facility issues'),
+      ('Docs & E-Signatures', 'Document versions & e-sign requests'),
+      ('Approvals', 'Pending & submitted approvals'),
+      ('Pulse Surveys', 'Share feedback & survey responses'),
+      ('Organization Chart', 'Team & reporting hierarchy'),
+      ('Business Travel', 'Submit & track travel requests'),
+      ('Offline Check-In Sync', 'Queue & sync offline punches'),
     ];
 
     return Scaffold(
@@ -226,6 +359,49 @@ class _OfficeDashboardScreenState extends State<OfficeDashboardScreen> {
       case 7:
         return NoticesModuleView(isAdmin: false, officeId: officeId);
       case 8:
+        return SettingsScreen(
+          isSuperAdmin: false,
+          activeOfficeName: officeName,
+          onSwitchOffice: widget.onSwitchOffice,
+        );
+      case 9:
+        return RemoteWorkView(isAdmin: false, officeId: officeId);
+      case 10:
+        return LeavePoliciesView(isAdmin: false, officeId: officeId);
+      case 11:
+        return ProjectsSprintsView(isAdmin: false, officeId: officeId);
+      case 12:
+        return TimesheetsView(isAdmin: false, officeId: officeId);
+      case 13:
+        return OnboardingOffboardingView(isAdmin: false, officeId: officeId);
+      case 14:
+        return PerformanceOkrsView(isAdmin: false, officeId: officeId);
+      case 15:
+        return TrainingComplianceView(isAdmin: false, officeId: officeId);
+      case 16:
+        return PayrollView(isAdmin: false, officeId: officeId);
+      case 17:
+        return ExpensesView(isAdmin: false, officeId: officeId);
+      case 18:
+        return HelpdeskView(isAdmin: false, officeId: officeId);
+      case 19:
+        return DesksBookingView(isAdmin: false, officeId: officeId);
+      case 20:
+        return SuppliesPantryView(isAdmin: false, officeId: officeId);
+      case 21:
+        return FacilitiesVendorsView(isAdmin: false, officeId: officeId);
+      case 22:
+        return DocVersioningEsignView(officeId: officeId);
+      case 23:
+        return ApprovalsWorkflowView(isAdmin: false, officeId: officeId);
+      case 24:
+        return SurveysEngagementView(isAdmin: false, officeId: officeId);
+      case 25:
+        return OrgChartView(officeId: officeId);
+      case 26:
+        return TravelFleetView(isAdmin: false, officeId: officeId);
+      case 27:
+        return OfflineSyncView(officeId: officeId);
       default:
         return SettingsScreen(
           isSuperAdmin: false,

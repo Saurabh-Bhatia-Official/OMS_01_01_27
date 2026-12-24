@@ -107,6 +107,27 @@ public class HrLifecycleService {
                     exit_interview_notes = COALESCE(?, exit_interview_notes), status = ?, updated_at = NOW()
                 WHERE id = ?
                 """, asset, it, settlement, notes, nextStatus, id);
+
+        // Cross-module integration: Offboarding -> Asset Return & IT Access Revocation
+        String employeeId = String.valueOf(cur.get("employee_id"));
+        if (asset) {
+            jdbc.update("""
+                    UPDATE assets
+                    SET status = 'Available', assigned_to_employee_id = NULL, assigned_at = NULL, updated_at = NOW()
+                    WHERE assigned_to_employee_id = ?
+                    """, employeeId);
+        }
+        if (it) {
+            jdbc.update("""
+                    UPDATE user_sessions SET is_active = FALSE, revoked_at = NOW()
+                    WHERE user_id IN (
+                        SELECT u.id FROM users u JOIN employees e ON LOWER(u.email) = LOWER(e.email) WHERE e.id = ?
+                    ) AND is_active = TRUE
+                    """, employeeId);
+        }
+        if ("Completed".equalsIgnoreCase(nextStatus)) {
+            jdbc.update("UPDATE employees SET status = 'Exited', updated_at = NOW() WHERE id = ?", employeeId);
+        }
         return jdbc.queryForMap("SELECT * FROM offboarding_records WHERE id = ?", id);
     }
 

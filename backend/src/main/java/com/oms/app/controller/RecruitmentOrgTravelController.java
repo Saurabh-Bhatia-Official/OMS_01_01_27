@@ -98,6 +98,18 @@ public class RecruitmentOrgTravelController {
         return ResponseEntity.ok(ApiResponse.ok(service.getPipelineSummary()));
     }
 
+    @PostMapping("/ats/applications/{id}/convert-to-onboarding")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'OFFICE_ADMIN', 'MANAGER')")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> convertToOnboarding(
+            @PathVariable String id,
+            @RequestBody(required = false) Map<String, String> body,
+            Authentication auth) {
+        LocalDate target = (body != null && body.get("targetDate") != null && !body.get("targetDate").isBlank())
+                ? LocalDate.parse(body.get("targetDate")) : LocalDate.now().plusDays(7);
+        return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.ok("Candidate converted to onboarding",
+                service.convertApplicationToOnboarding(id, target, auth != null ? auth.getName() : "admin")));
+    }
+
     // --- Module 37: Org Chart & Hierarchy Visualizer ---
     @GetMapping("/org-chart")
     public ResponseEntity<ApiResponse<Map<String, Object>>> getOrgChart(@RequestParam(required = false) String officeId) {

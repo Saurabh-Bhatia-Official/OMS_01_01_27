@@ -15,7 +15,7 @@ class SidebarItem {
 }
 
 /// Reusable dark-blue gradient navigation sidebar for Desktop and Drawer for Mobile.
-class OmsSidebar extends StatelessWidget {
+class OmsSidebar extends StatefulWidget {
   final List<SidebarItem> items;
   final int selectedIndex;
   final ValueChanged<int> onSelect;
@@ -36,7 +36,30 @@ class OmsSidebar extends StatelessWidget {
   });
 
   @override
+  State<OmsSidebar> createState() => _OmsSidebarState();
+}
+
+class _OmsSidebarState extends State<OmsSidebar> {
+  String _query = '';
+
+  @override
   Widget build(BuildContext context) {
+    final isLightTheme = widget.isLightTheme;
+    final items = widget.items;
+    final selectedIndex = widget.selectedIndex;
+    final onSelect = widget.onSelect;
+    final onLogout = widget.onLogout;
+    final portalLabel = widget.portalLabel;
+    final officeBadge = widget.officeBadge;
+
+    final filteredIndices = <int>[];
+    final q = _query.trim().toLowerCase();
+    for (var i = 0; i < items.length; i++) {
+      if (q.isEmpty || items[i].label.toLowerCase().contains(q)) {
+        filteredIndices.add(i);
+      }
+    }
+
     final background = isLightTheme ? AppColors.white : null;
     final gradient = isLightTheme ? null : AppColors.sidebarGradient;
     final primaryText = isLightTheme ? AppColors.textPrimary : AppColors.white;
@@ -88,7 +111,7 @@ class OmsSidebar extends StatelessWidget {
                     if (officeBadge != null) ...[
                       const SizedBox(height: 2),
                       Text(
-                        officeBadge!,
+                        officeBadge,
                         style: const TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w600,
@@ -102,13 +125,54 @@ class OmsSidebar extends StatelessWidget {
                 ),
               ),
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 12),
+            if (items.length > 10)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+                child: SizedBox(
+                  height: 36,
+                  child: TextField(
+                    onChanged: (v) => setState(() => _query = v),
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: isLightTheme ? AppColors.textPrimary : AppColors.white,
+                    ),
+                    decoration: InputDecoration(
+                      hintText: 'Filter modules...',
+                      hintStyle: TextStyle(
+                        fontSize: 12,
+                        color: isLightTheme
+                            ? AppColors.textSecondary
+                            : AppColors.lightBlue.withValues(alpha: 0.6),
+                      ),
+                      prefixIcon: Icon(
+                        Icons.search_rounded,
+                        size: 16,
+                        color: isLightTheme
+                            ? AppColors.textSecondary
+                            : AppColors.lightBlue.withValues(alpha: 0.7),
+                      ),
+                      isDense: true,
+                      filled: true,
+                      fillColor: isLightTheme
+                          ? AppColors.background
+                          : AppColors.white.withValues(alpha: 0.08),
+                      contentPadding: const EdgeInsets.symmetric(vertical: 8),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        borderSide: BorderSide.none,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
             Expanded(
               child: ListView.separated(
                 padding: const EdgeInsets.symmetric(horizontal: 12),
-                itemCount: items.length,
+                itemCount: filteredIndices.length,
                 separatorBuilder: (_, __) => const SizedBox(height: 4),
-                itemBuilder: (context, index) {
+                itemBuilder: (context, pos) {
+                  final index = filteredIndices[pos];
                   final item = items[index];
                   final selected = index == selectedIndex;
                   return Material(

@@ -30,11 +30,36 @@ public class PayrollExpenseController {
                             @NotNull BigDecimal basicSalary, BigDecimal hra, BigDecimal specialAllowance,
                             BigDecimal transportAllowance, BigDecimal pfDeduction, BigDecimal taxDeduction,
                             BigDecimal otherDeductions, @NotNull LocalDate effectiveFrom) {}
-    public record PayrollRunReq(@NotBlank String officeId, @NotBlank String payrollMonth) {}
+    public record PayrollRunReq(@NotBlank String officeId, @NotBlank String payrollMonth, String statutoryRuleId, BigDecimal bonusAmount) {}
+    public record StatutoryRuleReq(String id, String officeId, @NotBlank String jurisdiction, @NotBlank String ruleName,
+                                   BigDecimal pfRatePercent, BigDecimal professionalTaxFlat, BigDecimal taxRatePercent,
+                                   BigDecimal overtimeHourlyRate, Integer standardWorkDays) {}
     public record ExpenseReq(String officeId, @NotBlank String category, @NotBlank String title, String description,
                              @NotNull BigDecimal amount, String currency, @NotNull LocalDate expenseDate, String receiptUrl) {}
 
     // --- Module 25: Payroll ---
+    @GetMapping("/payroll/statutory-rules")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'OFFICE_ADMIN')")
+    public ResponseEntity<ApiResponse<List<Map<String, Object>>>> listStatutoryRules(@RequestParam(required = false) String officeId) {
+        return ResponseEntity.ok(ApiResponse.ok(service.listStatutoryRules(officeId)));
+    }
+
+    @PutMapping("/payroll/statutory-rules")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> upsertStatutoryRule(@Valid @RequestBody StatutoryRuleReq req, Authentication auth) {
+        return ResponseEntity.ok(ApiResponse.ok("Statutory rule saved",
+                service.upsertStatutoryRule(req.id(), req.officeId(), req.jurisdiction(), req.ruleName(),
+                        req.pfRatePercent(), req.professionalTaxFlat(), req.taxRatePercent(),
+                        req.overtimeHourlyRate(), req.standardWorkDays(), auth.getName())));
+    }
+
+    @DeleteMapping("/payroll/statutory-rules/{id}")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    public ResponseEntity<ApiResponse<Void>> deleteStatutoryRule(@PathVariable String id, Authentication auth) {
+        service.deleteStatutoryRule(id, auth.getName());
+        return ResponseEntity.ok(ApiResponse.ok("Statutory rule deactivated", null));
+    }
+
     @GetMapping("/payroll/structures")
     @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'OFFICE_ADMIN')")
     public ResponseEntity<ApiResponse<List<Map<String, Object>>>> listStructures(@RequestParam(required = false) String officeId) {
@@ -60,7 +85,7 @@ public class PayrollExpenseController {
     @PreAuthorize("hasRole('SUPER_ADMIN')")
     public ResponseEntity<ApiResponse<Map<String, Object>>> runPayroll(@Valid @RequestBody PayrollRunReq req, Authentication auth) {
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.ok("Payroll generated",
-                service.runPayroll(req.officeId(), req.payrollMonth(), auth.getName())));
+                service.runPayroll(req.officeId(), req.payrollMonth(), req.statutoryRuleId(), req.bonusAmount(), auth.getName())));
     }
 
     @PostMapping("/payroll/runs/{runId}/finalize")

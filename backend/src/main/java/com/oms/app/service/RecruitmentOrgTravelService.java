@@ -123,6 +123,45 @@ public class RecruitmentOrgTravelService {
         return jdbc.queryForList("SELECT stage, COUNT(*) AS count FROM job_applications GROUP BY stage ORDER BY count DESC");
     }
 
+    @Transactional
+    public Map<String, Object> convertApplicationToOnboarding(String applicationId, LocalDate targetDate, String actor) {
+        List<Map<String, Object>> apps = jdbc.queryForList("""
+                SELECT a.*, c.full_name, c.email, c.phone, j.office_id, j.department, j.title AS job_title
+                FROM job_applications a
+                JOIN candidates c ON c.id = a.candidate_id
+                JOIN job_postings j ON j.id = a.job_posting_id
+                WHERE a.id = ?
+                """, applicationId);
+        if (apps.isEmpty()) throw new ResourceNotFoundException("Application not found: " + applicationId);
+        Map<String, Object> app = apps.get(0);
+        String officeId = String.valueOf(app.get("office_id"));
+        String email = String.valueOf(app.get("email"));
+
+        List<Map<String, Object>> existingEmps = jdbc.queryForList("SELECT id FROM employees WHERE LOWER(email) = LOWER(?)", email);
+        String empId;
+        if (existingEmps.isEmpty()) {
+            empId = "emp-" + UUID.randomUUID();
+            String code = "EMP-" + Math.abs(email.hashCode() % 90000 + 10000);
+            jdbc.update("""
+                    INSERT INTO employees (id, employee_code, full_name, email, phone, department, designation, office_id, status, joined_on)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Onboarding', ?)
+                    """, empId, code, app.get("full_name"), email, app.get("phone"),
+                    app.get("department"), app.get("job_title"), officeId, targetDate != null ? targetDate : LocalDate.now());
+            jdbc.update("UPDATE offices SET employee_count = employee_count + 1 WHERE id = ?", officeId);
+        } else {
+            empId = String.valueOf(existingEmps.get(0).get("id"));
+        }
+
+        String wfId = "onb-" + UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO onboarding_workflows (id, employee_id, office_id, workflow_type, target_date, owner_username, status, progress_percent, notes)
+                VALUES (?, ?, ?, 'ONBOARDING', ?, ?, 'In Progress', 0, ?)
+                """, wfId, empId, officeId, targetDate != null ? targetDate : LocalDate.now().plusDays(7),
+                actor, "Converted from ATS application " + applicationId);
+        jdbc.update("UPDATE job_applications SET stage = 'Hired', updated_at = NOW() WHERE id = ?", applicationId);
+        return Map.of("employeeId", empId, "workflowId", wfId, "applicationId", applicationId, "stage", "Hired");
+    }
+
     // --- Module 37: Org Chart & Hierarchy Visualizer ---
     @Transactional(readOnly = true)
     public Map<String, Object> getOrgChart(String officeId) {
