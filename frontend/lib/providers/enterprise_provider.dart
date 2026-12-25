@@ -43,6 +43,8 @@ class EnterpriseProvider extends ChangeNotifier {
   Map<String, dynamic>? apiUsageSummary;
   List<Map<String, dynamic>> calendarIntegrations = [];
   List<Map<String, dynamic>> calendarProviders = [];
+  List<Map<String, dynamic>> calendarEvents = [];
+  Map<String, dynamic>? calendarSummary;
   String? lastCreatedRawApiKey;
 
   // Module 5: Enterprise Security & SSO Controls
@@ -64,8 +66,12 @@ class EnterpriseProvider extends ChangeNotifier {
   List<Map<String, dynamic>> plans = [];
   List<Map<String, dynamic>> subscriptions = [];
   List<Map<String, dynamic>> invoices = [];
+  List<Map<String, dynamic>> payments = [];
   Map<String, dynamic>? seatUsage;
+  Map<String, dynamic>? paymentConfig;
   Map<String, dynamic>? lastFeatureCheck;
+  Map<String, dynamic>? lastCreatedOrder;
+  Map<String, dynamic>? lastPaymentVerification;
 
   List<Map<String, dynamic>> _asMapList(dynamic raw) {
     if (raw is List) {
@@ -391,7 +397,7 @@ class EnterpriseProvider extends ChangeNotifier {
       });
 
   // ==================== MODULE 4: API KEYS & CALENDAR ====================
-  Future<void> loadApiCalendarModule() async {
+  Future<void> loadApiCalendarModule({String? officeId}) async {
     _isLoading = true;
     _lastError = null;
     notifyListeners();
@@ -399,18 +405,82 @@ class EnterpriseProvider extends ChangeNotifier {
       final res = await Future.wait([
         _api.get('/api/integrations/api-keys'),
         _api.get('/api/integrations/api-keys/usage'),
-        _api.get('/api/integrations/calendars'),
-        _api.get('/api/integrations/calendars/providers'),
+        _api.get('/api/calendar/export/summary', queryParams: {
+          if (officeId != null && officeId.isNotEmpty) 'officeId': officeId,
+        }),
+        _api.get('/api/calendar/events', queryParams: {
+          if (officeId != null && officeId.isNotEmpty) 'officeId': officeId,
+        }),
       ]);
       apiKeys = _asMapList(res[0]);
       apiUsageSummary = _asMap(res[1]);
-      calendarIntegrations = _asMapList(res[2]);
-      calendarProviders = _asMapList(res[3]);
+      calendarSummary = _asMap(res[2]);
+      calendarEvents = _asMapList(res[3]);
     } on ApiException catch (e) {
       _lastError = e.message;
     } finally {
       _isLoading = false;
       notifyListeners();
+    }
+  }
+
+  Future<bool> loadCalendarEvents({String? officeId, String? startDate, String? endDate}) => _guard(() async {
+        calendarEvents = _asMapList(await _api.get('/api/calendar/events', queryParams: {
+          if (officeId != null && officeId.isNotEmpty) 'officeId': officeId,
+          if (startDate != null && startDate.isNotEmpty) 'startDate': startDate,
+          if (endDate != null && endDate.isNotEmpty) 'endDate': endDate,
+        }));
+      });
+
+  Future<List<int>?> exportCalendarIcsBytes({
+    String? officeId,
+    String? startDate,
+    String? endDate,
+    bool upcomingOnly = false,
+  }) async {
+    _lastError = null;
+    try {
+      final bytes = await _api.getBytes('/api/calendar/export/ics', queryParams: {
+        if (officeId != null && officeId.isNotEmpty) 'officeId': officeId,
+        if (startDate != null && startDate.isNotEmpty) 'startDate': startDate,
+        if (endDate != null && endDate.isNotEmpty) 'endDate': endDate,
+        if (upcomingOnly) 'upcomingOnly': true,
+      });
+      calendarSummary = _asMap(await _api.get('/api/calendar/export/summary', queryParams: {
+        if (officeId != null && officeId.isNotEmpty) 'officeId': officeId,
+      }));
+      notifyListeners();
+      return bytes;
+    } on ApiException catch (e) {
+      _lastError = e.message;
+      notifyListeners();
+      return null;
+    } catch (e) {
+      _lastError = '$e';
+      notifyListeners();
+      return null;
+    }
+  }
+
+  Future<List<int>?> exportSelectedCalendarIcsBytes(List<String> eventIds, {String? officeId}) async {
+    _lastError = null;
+    try {
+      final bytes = await _api.postBytes('/api/calendar/export/ics/selected', body: {
+        'eventIds': eventIds,
+      });
+      calendarSummary = _asMap(await _api.get('/api/calendar/export/summary', queryParams: {
+        if (officeId != null && officeId.isNotEmpty) 'officeId': officeId,
+      }));
+      notifyListeners();
+      return bytes;
+    } on ApiException catch (e) {
+      _lastError = e.message;
+      notifyListeners();
+      return null;
+    } catch (e) {
+      _lastError = '$e';
+      notifyListeners();
+      return null;
     }
   }
 
@@ -569,21 +639,31 @@ class EnterpriseProvider extends ChangeNotifier {
       });
 
   // ==================== MODULE 7: SUBSCRIPTION & BILLING ====================
-  Future<void> loadBillingModule() async {
+  Future<void> loadBillingModule({String? subscriptionStatus, String? invoiceStatus}) async {
     _isLoading = true;
     _lastError = null;
     notifyListeners();
     try {
       final res = await Future.wait([
-        _api.get('/api/billing/plans'),
-        _api.get('/api/billing/subscriptions'),
-        _api.get('/api/billing/invoices'),
+        _api.get('/api/billing/plans', queryParams: {'includeInactive': true}),
+        _api.get('/api/billing/subscriptions', queryParams: {
+          if (subscriptionStatus != null && subscriptionStatus.isNotEmpty && subscriptionStatus != 'ALL')
+            'status': subscriptionStatus,
+        }),
+        _api.get('/api/billing/invoices', queryParams: {
+          if (invoiceStatus != null && invoiceStatus.isNotEmpty && invoiceStatus != 'ALL')
+            'status': invoiceStatus,
+        }),
         _api.get('/api/billing/seat-usage'),
+        _api.get('/api/billing/payments'),
+        _api.get('/api/billing/payments/config'),
       ]);
       plans = _asMapList(res[0]);
       subscriptions = _asMapList(res[1]);
       invoices = _asMapList(res[2]);
       seatUsage = _asMap(res[3]);
+      payments = _asMapList(res[4]);
+      paymentConfig = _asMap(res[5]);
     } on ApiException catch (e) {
       _lastError = e.message;
     } finally {
@@ -594,13 +674,51 @@ class EnterpriseProvider extends ChangeNotifier {
 
   Future<bool> createPlan(Map<String, dynamic> body) => _guard(() async {
         await _api.post('/api/billing/plans', body: body);
-        plans = _asMapList(await _api.get('/api/billing/plans'));
+        plans = _asMapList(await _api.get('/api/billing/plans', queryParams: {'includeInactive': true}));
       });
 
-  Future<bool> createSubscription(Map<String, dynamic> body) => _guard(() async {
-        await _api.post('/api/billing/subscriptions', body: body);
-        await loadBillingModule();
+  Future<bool> updatePlan(String planId, Map<String, dynamic> body) => _guard(() async {
+        await _api.put('/api/billing/plans/$planId', body: body);
+        plans = _asMapList(await _api.get('/api/billing/plans', queryParams: {'includeInactive': true}));
       });
+
+  Future<bool> setPlanActive(String planId, bool active) => _guard(() async {
+        await _api.patch('/api/billing/plans/$planId/status', body: {'active': active});
+        plans = _asMapList(await _api.get('/api/billing/plans', queryParams: {'includeInactive': true}));
+      });
+
+  Future<bool> deletePlan(String planId) => _guard(() async {
+        await _api.delete('/api/billing/plans/$planId');
+        plans = _asMapList(await _api.get('/api/billing/plans', queryParams: {'includeInactive': true}));
+      });
+
+  Future<bool> uploadPlanImage(String planId, List<int> bytes, String filename) => _guard(() async {
+        await _api.multipart(
+          'POST',
+          '/api/billing/plans/$planId/image',
+          fieldName: 'file',
+          bytes: bytes,
+          filename: filename,
+        );
+        plans = _asMapList(await _api.get('/api/billing/plans', queryParams: {'includeInactive': true}));
+      });
+
+  Future<Map<String, dynamic>?> createSubscription(Map<String, dynamic> body) async {
+    _lastError = null;
+    try {
+      final created = _asMap(await _api.post('/api/billing/subscriptions', body: body));
+      await loadBillingModule();
+      return created;
+    } on ApiException catch (e) {
+      _lastError = e.message;
+      notifyListeners();
+      return null;
+    } catch (e) {
+      _lastError = '$e';
+      notifyListeners();
+      return null;
+    }
+  }
 
   Future<bool> changePlan(String subId, String planId, String cycle) => _guard(() async {
         await _api.post('/api/billing/subscriptions/$subId/change-plan', body: {
@@ -619,6 +737,86 @@ class EnterpriseProvider extends ChangeNotifier {
         await _api.post('/api/billing/subscriptions/$subId/cancel', body: {'reason': reason});
         await loadBillingModule();
       });
+
+  Future<bool> updateSubscriptionStatus(String subId, String status) => _guard(() async {
+        await _api.patch('/api/billing/subscriptions/$subId/status', body: {'status': status});
+        await loadBillingModule();
+      });
+
+  Future<Map<String, dynamic>?> createPaymentOrder({
+    String? subscriptionId,
+    String? invoiceId,
+    String? idempotencyKey,
+  }) async {
+    _lastError = null;
+    try {
+      lastCreatedOrder = _asMap(await _api.post('/api/billing/payments/orders', body: {
+        if (subscriptionId != null && subscriptionId.isNotEmpty) 'subscriptionId': subscriptionId,
+        if (invoiceId != null && invoiceId.isNotEmpty) 'invoiceId': invoiceId,
+        if (idempotencyKey != null && idempotencyKey.isNotEmpty) 'idempotencyKey': idempotencyKey,
+      }));
+      payments = _asMapList(await _api.get('/api/billing/payments'));
+      notifyListeners();
+      return lastCreatedOrder;
+    } on ApiException catch (e) {
+      _lastError = e.message;
+      notifyListeners();
+      return null;
+    } catch (e) {
+      _lastError = '$e';
+      notifyListeners();
+      return null;
+    }
+  }
+
+  Future<bool> verifyPayment({
+    required String orderId,
+    required String paymentId,
+    required String signature,
+    String? paymentMethod,
+  }) =>
+      _guard(() async {
+        lastPaymentVerification = _asMap(await _api.post('/api/billing/payments/verify', body: {
+          'orderId': orderId,
+          'paymentId': paymentId,
+          'signature': signature,
+          if (paymentMethod != null && paymentMethod.isNotEmpty) 'paymentMethod': paymentMethod,
+        }));
+        await loadBillingModule();
+      });
+
+  Future<bool> recordPaymentFailure({
+    required String orderId,
+    String? paymentId,
+    String? failureCode,
+    String? failureReason,
+    bool cancelled = false,
+  }) =>
+      _guard(() async {
+        await _api.post('/api/billing/payments/fail', body: {
+          'orderId': orderId,
+          if (paymentId != null && paymentId.isNotEmpty) 'paymentId': paymentId,
+          if (failureCode != null && failureCode.isNotEmpty) 'failureCode': failureCode,
+          if (failureReason != null && failureReason.isNotEmpty) 'failureReason': failureReason,
+          'cancelled': cancelled,
+        });
+        await loadBillingModule();
+      });
+
+  Future<List<int>?> fetchInvoicePdfBytes(String invoiceId) async {
+    _lastError = null;
+    try {
+      return await _api.getBytes('/api/billing/invoices/$invoiceId/pdf');
+    } on ApiException catch (e) {
+      _lastError = e.message;
+      notifyListeners();
+      return null;
+    } catch (e) {
+      _lastError = '$e';
+      notifyListeners();
+      return null;
+    }
+  }
 
   Future<bool> markInvoicePaid(String invoiceId, String ref) => _guard(() async {
         await _api.post('/api/billing/invoices/$invoiceId/mark-paid', body: {

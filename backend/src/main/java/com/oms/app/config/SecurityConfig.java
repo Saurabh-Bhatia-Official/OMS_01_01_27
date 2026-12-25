@@ -83,6 +83,7 @@ public class SecurityConfig {
                                 "/api/auth/forgot-password"
                         ).permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/offices/verify-code/**").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/billing/payments/webhook").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/offices/selectable").authenticated()
                         .anyRequest().authenticated()
                 )

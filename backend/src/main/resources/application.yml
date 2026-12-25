@@ -53,8 +53,17 @@ app:
     cloud-name: ${CLOUDINARY_CLOUD_NAME:dltpal1gr}
     api-key: ${CLOUDINARY_API_KEY:115526155836989}
     api-secret: ${CLOUDINARY_API_SECRET:Vk_DcpSOHssE3wUbjLT_5iu0Rcs}
+    upload-preset: ${CLOUDINARY_UPLOAD_PRESET:complex_innovators}
     max-image-size-bytes: 5242880
     max-document-size-bytes: 10485760
+  payment:
+    provider: ${PAYMENT_GATEWAY_PROVIDER:razorpay}
+    razorpay:
+      key-id: ${RAZORPAY_KEY_ID:}
+      key-secret: ${RAZORPAY_KEY_SECRET:}
+      webhook-secret: ${RAZORPAY_WEBHOOK_SECRET:}
+      test-mode: ${RAZORPAY_TEST_MODE:true}
+      base-url: ${RAZORPAY_BASE_URL:https://api.razorpay.com}
 
 management:
   endpoints:

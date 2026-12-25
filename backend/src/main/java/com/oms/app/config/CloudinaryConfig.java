@@ -20,6 +20,9 @@ public class CloudinaryConfig {
     @Value("${app.cloudinary.api-secret:}")
     private String apiSecret;
 
+    @Value("${app.cloudinary.upload-preset:complex_innovators}")
+    private String uploadPreset;
+
     @Bean
     public Cloudinary cloudinary() {
         Map<String, String> config = new HashMap<>();
@@ -28,6 +31,10 @@ public class CloudinaryConfig {
         config.put("api_secret", apiSecret);
         config.put("secure", "true");
         return new Cloudinary(config);
+    }
+
+    public String getUploadPreset() {
+        return (uploadPreset == null || uploadPreset.isBlank()) ? "complex_innovators" : uploadPreset.trim();
     }
 
     public boolean isConfigured() {

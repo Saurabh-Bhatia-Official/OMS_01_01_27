@@ -68,6 +68,37 @@ public class CloudinaryService {
         return uploadAndPersist(file, true, folder, entityType, entityId, uploadedBy);
     }
 
+    /**
+     * Uploads an image using the configured Cloudinary upload preset (default: complex_innovators),
+     * reusing the existing Cloudinary bean and configuration.
+     */
+    @Transactional
+    public MediaUploadResponse uploadImageWithPreset(
+            MultipartFile file, String folder, String entityType, String entityId, String uploadedBy) {
+        validateFile(file, true);
+        String resolvedFolder = (folder == null || folder.isBlank()) ? "oms/billing/plans" : folder.trim();
+        Map<String, Object> uploaded = uploadToCloudinary(file, true, resolvedFolder, cloudinaryConfig.getUploadPreset());
+
+        MediaFile entity = new MediaFile();
+        entity.setFileName(sanitizeFilename(file.getOriginalFilename()));
+        entity.setFileType("IMAGE");
+        entity.setContentType(normalizeContentType(file.getContentType()));
+        entity.setFileSize(file.getSize());
+        entity.setSecureUrl(String.valueOf(uploaded.get("secure_url")));
+        entity.setPublicId(String.valueOf(uploaded.get("public_id")));
+        entity.setResourceType("image");
+        entity.setFolder(resolvedFolder);
+        entity.setEntityType(entityType != null ? entityType.toUpperCase(Locale.ROOT) : "BILLING_PLAN");
+        entity.setEntityId(entityId);
+        entity.setUploadedBy(uploadedBy);
+
+        return MediaUploadResponse.from(mediaFileRepository.save(entity));
+    }
+
+    public String getUploadPreset() {
+        return cloudinaryConfig.getUploadPreset();
+    }
+
     @Transactional
     public MediaUploadResponse uploadDocument(
             MultipartFile file, String folder, String entityType, String entityId, String uploadedBy) {
@@ -240,6 +271,11 @@ public class CloudinaryService {
 
     @SuppressWarnings("unchecked")
     private Map<String, Object> uploadToCloudinary(MultipartFile file, boolean isImage, String folder) {
+        return uploadToCloudinary(file, isImage, folder, null);
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> uploadToCloudinary(MultipartFile file, boolean isImage, String folder, String uploadPreset) {
         ensureConfigured();
         try {
             Map<String, Object> options = ObjectUtils.asMap(
@@ -248,6 +284,9 @@ public class CloudinaryService {
                     "use_filename", true,
                     "unique_filename", true
             );
+            if (uploadPreset != null && !uploadPreset.isBlank()) {
+                options.put("upload_preset", uploadPreset.trim());
+            }
             Map<String, Object> result = cloudinary.uploader().upload(file.getBytes(), options);
             if (result == null || result.get("secure_url") == null || result.get("public_id") == null) {
                 throw new ApiException(HttpStatus.BAD_GATEWAY, "Cloudinary returned an incomplete upload response.");

@@ -1,6 +1,8 @@
 com\oms\app\AuthAndServiceUnitTest.class
 com\oms\app\ApplicationTests.class
 com\oms\app\OmsModulesUnitTest.class
+com\oms\app\CalendarExportServiceTest.class
+com\oms\app\SubscriptionBillingAndRazorpayTest.class
 com\oms\app\AuthAndSecurityWebTest.class
 com\oms\app\CloudinaryServiceTest.class
 com\oms\app\EmployeeAndMediaWebTest.class

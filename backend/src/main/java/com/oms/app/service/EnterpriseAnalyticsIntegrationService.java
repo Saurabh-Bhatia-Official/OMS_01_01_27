@@ -20,7 +20,6 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.time.LocalDate;
-import java.time.format.DateTimeFormatter;
 import java.util.*;
 
 @Service
@@ -518,22 +517,9 @@ public class EnterpriseAnalyticsIntegrationService {
     @Transactional(readOnly = true)
     public String exportMeetingsIcs(String officeId) {
         List<OfficeMeeting> meetings = (officeId != null && !officeId.isBlank())
-                ? meetingRepository.findByOfficeIdOrderByMeetingDateAsc(officeId, PageRequest.of(0, 200)).getContent()
-                : meetingRepository.findAllByOrderByMeetingDateAsc(PageRequest.of(0, 200)).getContent();
-        StringBuilder sb = new StringBuilder();
-        sb.append("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//OMS Enterprise//Calendar//EN\r\n");
-        DateTimeFormatter df = DateTimeFormatter.ofPattern("yyyyMMdd");
-        for (OfficeMeeting m : meetings) {
-            sb.append("BEGIN:VEVENT\r\n")
-              .append("UID:").append(m.getId()).append("@oms-enterprise\r\n")
-              .append("DTSTART;VALUE=DATE:").append(m.getMeetingDate().format(df)).append("\r\n")
-              .append("SUMMARY:").append(m.getTitle().replace("\r", " ").replace("\n", " ")).append("\r\n")
-              .append("LOCATION:").append(m.getLocationOrDetail().replace("\r", " ").replace("\n", " ")).append("\r\n")
-              .append("DESCRIPTION:Slot ").append(m.getTimeSlot()).append(" | Type ").append(m.getMeetingType()).append("\r\n")
-              .append("END:VEVENT\r\n");
-        }
-        sb.append("END:VCALENDAR\r\n");
-        return sb.toString();
+                ? meetingRepository.findByOfficeIdOrderByMeetingDateAsc(officeId, PageRequest.of(0, 500)).getContent()
+                : meetingRepository.findAllByOrderByMeetingDateAsc(PageRequest.of(0, 500)).getContent();
+        return CalendarExportService.buildRfc5545Calendar(meetings, java.time.ZoneId.systemDefault());
     }
 
     private String sha256(String input) {

@@ -195,6 +195,26 @@ class ApiClient {
     return response.bodyBytes;
   }
 
+  Future<List<int>> postBytes(
+    String path, {
+    Object? body,
+    Map<String, dynamic>? queryParams,
+  }) async {
+    final response = await _send(() => _client.post(
+          _buildUri(path, queryParams),
+          headers: {
+            'Content-Type': 'application/json',
+            if (_token != null && _token!.isNotEmpty)
+              'Authorization': 'Bearer $_token',
+          },
+          body: body == null ? null : jsonEncode(body),
+        ));
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      _decodeEnvelope(response);
+    }
+    return response.bodyBytes;
+  }
+
   Future<http.Response> _send(Future<http.Response> Function() fn) async {
     try {
       return await fn().timeout(const Duration(seconds: 25));
